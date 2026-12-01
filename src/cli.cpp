@@ -1430,9 +1430,12 @@ int run(const QStringList &arguments) {
     }
 
     if (options.command == "review") {
-        // Keep the Card-miss error for a name that resolves to no Deck; a
-        // known Deck file name still scopes the lookup by its written id.
+        // #195: a named Deck that fails to resolve reports the same Deck failure
+        // as cards, warm and cram, because the Deck is what is missing. A Deck
+        // that resolves keeps the Card-miss error: the Card id is then the gap.
         const DeckIdResolver::Outcome resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), options.deck);
+        if (!options.deck.isEmpty() && !resolved.resolved())
+            return failDeckResolution(options.deck, resolved);
         const QVector<Card> cards = allCards(decks, resolved.resolved() ? resolved.deckId() : options.deck);
         const Card *target = nullptr;
         for (const Card &card : cards)
