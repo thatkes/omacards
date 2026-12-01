@@ -56,7 +56,7 @@ public:
     void configure(int newCardAllowance, int dayStartHour);
 
     bool refresh(QString *storeError = nullptr);
-    void updateNewBudget(QString *storeError = nullptr);
+    void updateNewAllowances(QString *storeError = nullptr);
 
     FsrsState stateFor(const Card &card) const;
     Availability availability(const QString &deckName = {}) const;
@@ -94,9 +94,9 @@ private:
         // edited Card with the same id still fails the stale-hash guard.
         QHash<QString, Card> hashedCards;
         QSet<QString> validIds;
-        // One allowance per Deck name. A future per-Deck setting only has to
+        // One allowance per Deck id. A future per-Deck setting only has to
         // replace the value each entry is seeded with.
-        QHash<QString, int> newBudgetByDeck;
+        QHash<QString, int> newAllowanceByDeck;
         qint64 now = 0;
     };
 

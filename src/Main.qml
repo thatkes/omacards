@@ -106,7 +106,7 @@ ApplicationWindow {
         startStudy("review")
     }
 
-    // The Home button widens the Study start path for one sitting. Current
+    // The Home button widens the Study start path for one Study session. Current
     // Deck is untouched, so every other entry point keeps its usual scope.
     function studyAllDue() {
         closeDeckPicker()

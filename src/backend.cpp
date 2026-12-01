@@ -110,12 +110,12 @@ QString Backend::reviewButtonLabel() const {
 }
 
 void Backend::reviewWhenEmpty(int count) {
-    // The action is only meaningful in a live Review sitting with no ready
+    // The action is only meaningful in a live Review Study session with no ready
     // card. QML keeps the normal start-study path for every other case.
     if (m_mode != StudyMode::Review || m_session.hasCard())
         return;
     if (m_allDueSession) {
-        // R after an All-decks sitting is the ordinary Current Deck action.
+        // R after an All-decks session is the ordinary Current Deck action.
         m_allDueSession = false;
         m_session.rebuild(m_currentDeck);
     }
@@ -127,7 +127,7 @@ void Backend::startAllDue() {
         m_mode = StudyMode::Review;
         m_session.setMode(QStringLiteral("review"));
     }
-    // One fresh Review sitting with the planner's unfiltered availability.
+    // One fresh Review Study session with the planner's unfiltered availability.
     // An empty deck name is the existing "every Deck" scope; Current Deck stays
     // put so the selector, Library and settings keep their usual default.
     // The flag keeps that scope when a deck-file watcher rebuilds the queue.
@@ -204,7 +204,7 @@ void Backend::setNewCardAllowance(int count) {
         m_session.reportError(tr("Cannot save settings: %1").arg(m_store.lastError()));
     m_planner.configure(clean, m_dayStartHour);
     QString storeError;
-    m_planner.updateNewBudget(&storeError);
+    m_planner.updateNewAllowances(&storeError);
     if (!storeError.isEmpty())
         m_session.reportError(tr("Cannot read scheduling state: %1").arg(storeError));
     emit settingsChanged();
@@ -352,7 +352,7 @@ void Backend::setMode(const QString &mode) {
         m_session.startFresh(m_currentDeck);
     }
     // Compare the raw argument, not the parsed enum: noncanonical text still
-    // reaches the session boundary and resets the sitting.
+    // reaches the session boundary and resets the Study session.
     if (mode == Domain::toString(m_mode))
         return;
     m_mode = Domain::modeFromString(mode);

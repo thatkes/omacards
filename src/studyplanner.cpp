@@ -17,8 +17,8 @@ bool sameContent(const Card &card, const Card &hashed) {
 
 // The configured number is the allowance for each Deck. Keeping the result keyed
 // by name leaves a seam for a future per-Deck value without changing callers.
-QHash<QString, int> newBudgetsFor(StudyPlanner::StoreAdapter &store, int allowance, int dayStartHour,
-                                  const QVector<Deck> &decks) {
+QHash<QString, int> newAllowancesFor(StudyPlanner::StoreAdapter &store, int allowance, int dayStartHour,
+                                     const QVector<Deck> &decks) {
     QHash<QString, int> budgets;
     for (const Deck &deck : decks) {
         const int used = store.newCardsOnStudyDay(dayStartHour, deck.name);
@@ -60,7 +60,7 @@ bool StudyPlanner::refresh(QString *storeError) {
                 next.validIds.insert(card.id);
         }
     }
-    next.newBudgetByDeck = newBudgetsFor(m_store, m_newCardAllowance, m_dayStartHour, decks());
+    next.newAllowanceByDeck = newAllowancesFor(m_store, m_newCardAllowance, m_dayStartHour, decks());
     if (!m_store.lastError().isEmpty()) {
         // Never present a card with scheduling data we could not verify.
         m_snapshot = StudySnapshot{};
@@ -75,12 +75,12 @@ bool StudyPlanner::refresh(QString *storeError) {
     return true;
 }
 
-void StudyPlanner::updateNewBudget(QString *storeError) {
+void StudyPlanner::updateNewAllowances(QString *storeError) {
     if (!m_snapshotValid)
         return;
     ++m_snapshotGeneration; // the New-card allowance is part of the memo key
     m_store.clearError();
-    m_snapshot.newBudgetByDeck = newBudgetsFor(m_store, m_newCardAllowance, m_dayStartHour, decks());
+    m_snapshot.newAllowanceByDeck = newAllowancesFor(m_store, m_newCardAllowance, m_dayStartHour, decks());
     if (!m_store.lastError().isEmpty() && storeError)
         *storeError = m_store.lastError();
 }
@@ -130,7 +130,7 @@ StudyPlanner::Availability StudyPlanner::availability(const QString &deckName) c
         Card card;
     };
     QVector<DueEntry> dueEntries;
-    QHash<QString, int> remainingNew = m_snapshot.newBudgetByDeck;
+    QHash<QString, int> remainingNew = m_snapshot.newAllowanceByDeck;
     for (int deckIndex = 0; deckIndex < allDecks.size(); ++deckIndex) {
         const Deck &deck = allDecks.at(deckIndex);
         if (!deckName.isEmpty() && deck.name != deckName)
