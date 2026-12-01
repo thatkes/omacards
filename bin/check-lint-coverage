@@ -26,6 +26,9 @@ run_elsewhere() {
         # The parent-close guard reads the tracker, so the close routine runs
         # it; only its fixture self-test belongs in lint.
         bin/check-parent-close) return 0 ;;
+        # The retro gate needs a session export, so the wave close runs it;
+        # only its fixture self-test belongs in lint.
+        bin/check-retro-count) return 0 ;;
         *) return 1 ;;
     esac
 }

@@ -39,3 +39,4 @@ cd "$ROOT"
 ./tests/test_wave_boundary_report.sh
 ./tests/test_dispatch_note.sh
 ./tests/test_check_parent_close.sh
+./tests/test_check_retro_count.sh
