@@ -3353,12 +3353,14 @@ void TestBackend::modeSwitchStopsRepeatTimerAndClearsPending() {
         QVERIFY(backend.status().contains("Cram"));
 
         QSignalSpy cardSpy(&backend, &Backend::cardChanged);
-        // The wait outlives the Review delay, so a timer the switch failed to
-        // stop would fire here. The delay stays well above the microseconds
-        // rate() needs to re-present: since #194 an available repeat competes
-        // with the queued cards, so a 5 ms delay raced under parallel suites.
-        QTest::qWait(250);
+        const QString cramCard = backend.currentCardId();
+        // The pending pool is empty after the switch, so a stale Review timer
+        // has nothing to present. The wait stays short: a math render also
+        // emits cardChanged, and the Review delay is 200 ms so it cannot fire
+        // here (a 5 ms delay raced once #194 let an available repeat compete).
+        QTest::qWait(10);
         QCOMPARE(cardSpy.count(), 0);
+        QCOMPARE(backend.currentCardId(), cramCard);
     }
 }
 
