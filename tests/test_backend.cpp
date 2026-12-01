@@ -936,7 +936,7 @@ void TestBackend::qmlStudyAllDueButtonShowsStateAndPosition() {
 
 void TestBackend::qmlStudyAllDueStartsFreshAcrossDecks() {
     QTemporaryDir dir;
-    ScopedEnv delay("OMACARDS_AGAIN_DELAY_MS", "5");
+    ScopedEnv delay("OMACARDS_AGAIN_DELAY_MS", "200");
     Backend backend(dir.path(), dir.filePath("state.db"));
     QString error;
     QVERIFY(backend.initialize(&error));
@@ -3353,7 +3353,11 @@ void TestBackend::modeSwitchStopsRepeatTimerAndClearsPending() {
         QVERIFY(backend.status().contains("Cram"));
 
         QSignalSpy cardSpy(&backend, &Backend::cardChanged);
-        QTest::qWait(10); // the old 5 ms Review timer would have fired by now
+        // The wait outlives the Review delay, so a timer the switch failed to
+        // stop would fire here. The delay stays well above the microseconds
+        // rate() needs to re-present: since #194 an available repeat competes
+        // with the queued cards, so a 5 ms delay raced under parallel suites.
+        QTest::qWait(250);
         QCOMPARE(cardSpy.count(), 0);
     }
 }
