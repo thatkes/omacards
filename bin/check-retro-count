@@ -1,0 +1,85 @@
+#!/bin/sh
+set -eu
+
+# Gate a wave close on the retro cadence. The ledger's "Subagent retros: n of d"
+# line must reach ceil(d / 5), where d counts the unique subagent session ids in
+# the export. No network call and no tracker write, so the gate can run at any
+# boundary.
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+: "$ROOT"
+
+usage() {
+    printf 'Usage: check-retro-count [--ledger PATH] --sessions PATH\n' >&2
+}
+
+ledger="$ROOT/docs/agents/wiki/backlog-queue-ledger.md"
+sessions=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --ledger)
+            [ "$#" -ge 2 ] || { usage; exit 2; }
+            ledger=$2
+            shift 2
+            ;;
+        --sessions)
+            [ "$#" -ge 2 ] || { usage; exit 2; }
+            sessions=$2
+            shift 2
+            ;;
+        *)
+            usage
+            exit 2
+            ;;
+    esac
+done
+
+if [ -z "$sessions" ]; then
+    usage
+    exit 2
+fi
+for path in "$ledger" "$sessions"; do
+    if [ ! -f "$path" ]; then
+        printf 'ERROR no such file: %s\n' "$path" >&2
+        exit 1
+    fi
+done
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+
+# The export is reduced to one subagent session id per line; blank lines and
+# comments are not sessions, and a repeated id is one session, not two.
+awk '
+    { sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, "") }
+    $0 == "" || $0 ~ /^#/ { next }
+    { print }
+' "$sessions" | LC_ALL=C sort -u > "$tmp/sessions"
+exported=$(wc -l < "$tmp/sessions" | tr -d ' ')
+
+line=$(grep -m 1 'Subagent retros:' "$ledger" || true)
+if [ -z "$line" ]; then
+    printf 'RETRO LEDGER MISSING: no "Subagent retros: n of d" line in %s\n' "$ledger"
+    exit 1
+fi
+counts=$(printf '%s\n' "$line" |
+    sed -n 's/.*Subagent retros:[^0-9]*\([0-9][0-9]*\)[^0-9]*of[^0-9]*\([0-9][0-9]*\).*/\1 \2/p')
+if [ -z "$counts" ]; then
+    printf 'RETRO LEDGER MALFORMED: %s\n' "$line"
+    exit 1
+fi
+set -- $counts
+retros=$1
+recorded=$2
+
+if [ "$recorded" -ne "$exported" ]; then
+    printf 'RETRO COUNT MISMATCH: ledger records %s sessions, export lists %s\n' "$recorded" "$exported"
+    exit 1
+fi
+
+required=$(((exported + 4) / 5))
+if [ "$retros" -lt "$required" ]; then
+    printf 'RETRO SHORT: %s of %s sessions, required %s (ceil(%s / 5))\n' \
+        "$retros" "$exported" "$required" "$exported"
+    exit 1
+fi
+printf 'RETRO OK: %s of %s sessions, required %s\n' "$retros" "$exported" "$required"
