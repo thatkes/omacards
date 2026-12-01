@@ -102,12 +102,26 @@ InSessionProgression::NextResult InSessionProgression::next(qint64 now) {
     if (m_reviewQueue.isEmpty())
         return result;
 
+    // An available Pending repeat competes with the other ready cards and the
+    // earliest deadline wins (#182, fixed here on 2026-12-01 by #194).
     int ready = -1;
+    qint64 readyDeadline = 0;
     for (int i = 0; i < m_reviewQueue.size(); ++i) {
         const auto it = m_reviewAgainNotBefore.constFind(m_reviewQueue.at(i));
-        if (it == m_reviewAgainNotBefore.cend() || it.value() <= now) {
+        if (it == m_reviewAgainNotBefore.cend() || it.value() > now)
+            continue;
+        if (ready < 0 || it.value() < readyDeadline) {
             ready = i;
-            break;
+            readyDeadline = it.value();
+        }
+    }
+    if (ready < 0) {
+        // No repeat is due: the queued cards keep the planner's order.
+        for (int i = 0; i < m_reviewQueue.size(); ++i) {
+            if (!m_reviewAgainNotBefore.contains(m_reviewQueue.at(i))) {
+                ready = i;
+                break;
+            }
         }
     }
     if (ready < 0) {
