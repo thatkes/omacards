@@ -66,6 +66,72 @@ grep -v 'wave-timing-start' "$tmp/ledger.md" > "$tmp/no-start.md"
 expect_result missing_start_marker_fails 1 'malformed wave timing' 'WAVE window' \
     --ledger "$tmp/no-start.md"
 
+# Idle reporting: the label block names why a stretch had no implementer.
+cat > "$tmp/idle.md" <<'EOF'
+<!-- wave-timing-start -->
+| id | chain | dispatched | finished | merged |
+| --- | --- | --- | --- | --- |
+| #1 | - | 10:00:00 | 10:05:00 | 10:05:10 |
+| #2 | - | 10:15:00 | 10:20:00 | 10:20:10 |
+<!-- wave-timing-end -->
+<!-- wave-idle-start -->
+| from | to | reason |
+| 10:05:00 | 10:15:00 | backstop |
+<!-- wave-idle-end -->
+EOF
+expect_result idle_gap_is_reported 0 'IDLE 10:05:00..10:14:59 (600s) reason backstop' '' \
+    --ledger "$tmp/idle.md"
+assert_has idle_total 'IDLE_TOTAL 600s' "$last_output"
+assert_has idle_long 'IDLE_LONG 1 over 300s' "$last_output"
+expect_result check_idle_flags_gap 1 'IDLE 10:05:00..10:14:59 (600s) reason backstop' '' \
+    --ledger "$tmp/idle.md" --check-idle
+expect_result raised_idle_threshold_passes 0 'IDLE_LONG 0 over 900s' 'IDLE 10:05' \
+    --ledger "$tmp/idle.md" --check-idle --idle-threshold 900
+assert_has idle_total_kept 'IDLE_TOTAL 600s' "$last_output"
+
+# Without labels the stretch is still reported, as unlabelled.
+sed '/wave-idle-start/,$d' "$tmp/idle.md" > "$tmp/unlabelled.md"
+expect_result unlabelled_gap_is_reported 0 'reason unlabelled' 'reason backstop' \
+    --ledger "$tmp/unlabelled.md"
+
+# Overlapping busy spans leave no gap, so the check passes.
+cat > "$tmp/busy.md" <<'EOF'
+<!-- wave-timing-start -->
+| id | chain | dispatched | finished | merged |
+| --- | --- | --- | --- | --- |
+| #1 | - | 10:00:00 | 10:10:00 | 10:10:10 |
+| #2 | - | 10:05:00 | 10:20:00 | 10:20:10 |
+<!-- wave-timing-end -->
+EOF
+expect_result no_idle_gap_passes 0 'IDLE_LONG 0 over 300s' 'reason' \
+    --ledger "$tmp/busy.md" --check-idle
+assert_has no_gap_total 'IDLE_TOTAL 0s' "$last_output"
+
+# The existing chain report keeps its shape next to the idle lines.
+expect_result idle_fixture_keeps_chain_report 0 'CHAIN math #45 waited 335s' '' \
+    --ledger "$tmp/ledger.md"
+
+cat > "$tmp/bad-reason.md" <<'EOF'
+<!-- wave-timing-start -->
+| id | chain | dispatched | finished | merged |
+| --- | --- | --- | --- | --- |
+| #1 | - | 10:00:00 | 10:05:00 | 10:05:10 |
+<!-- wave-timing-end -->
+<!-- wave-idle-start -->
+| from | to | reason |
+| 10:05:00 | 10:15:00 | lunch |
+<!-- wave-idle-end -->
+EOF
+expect_result unknown_idle_reason_fails 1 'malformed wave idle section' 'IDLE_TOTAL' \
+    --ledger "$tmp/bad-reason.md"
+
+grep -v 'wave-idle-end' "$tmp/idle.md" > "$tmp/unclosed.md"
+expect_result unclosed_idle_markers_fail 1 'malformed wave idle section' 'IDLE_TOTAL' \
+    --ledger "$tmp/unclosed.md"
+
+expect_result non_numeric_idle_threshold_fails 2 'Usage: wave-timing' 'IDLE_TOTAL' \
+    --ledger "$tmp/idle.md" --idle-threshold soon
+
 if [ "$failures" -ne 0 ]; then
     printf '%s wave-timing case(s) failed\n' "$failures"
     exit 1
