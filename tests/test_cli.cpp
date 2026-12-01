@@ -3378,6 +3378,26 @@ A: answer
     QCOMPARE(empty.value(QStringLiteral("error")).toString(),
              QStringLiteral("Deck Empty has no Cards. Add a Card to it before using this command."));
 
+    // #195: review names a Card, but a named Deck that fails to resolve reports
+    // the same Deck failure as cards, warm and cram.
+    const QJsonObject reviewUnknown = runCliProcess(
+        {"review", "-c", "any-card", "-r", "3", "--deck", "Missing", "--json"}, decks, database, &code, &errors);
+    QCOMPARE(code, 1);
+    QCOMPARE(reviewUnknown.value(QStringLiteral("error")).toString(),
+             QStringLiteral("No Deck named Missing. Run 'omacards decks' to see available Decks."));
+
+    const QJsonObject reviewUnreadable = runCliProcess(
+        {"review", "-c", "any-card", "-r", "3", "--deck", "Skipped", "--json"}, decks, database, &code, &errors);
+    QCOMPARE(code, 1);
+    QCOMPARE(reviewUnreadable.value(QStringLiteral("error")).toString(),
+             expectedUnreadableDeckError("Skipped", skipped));
+
+    // A Deck that resolves keeps the Card-miss error: the Card is what failed.
+    const QJsonObject reviewNoCard = runCliProcess({"review", "-c", "missing", "-r", "3", "--deck", "Empty", "--json"},
+                                                   decks, database, &code, &errors);
+    QCOMPARE(code, 1);
+    QCOMPARE(reviewNoCard.value(QStringLiteral("error")).toString(), QStringLiteral("No such card: missing"));
+
     const auto expectTextError = [&](const QStringList &arguments, const QString &expected) {
         QByteArray textErrors;
         const QString text = runCliProcessText(arguments, decks, database, &code, &textErrors);
@@ -3394,6 +3414,11 @@ A: answer
                         .arg(skipped));
     expectTextError({"cram", "--deck", "Empty"},
                     QStringLiteral("Deck Empty has no Cards. Add a Card to it before using this command."));
+    expectTextError({"review", "-c", "any-card", "-r", "3", "--deck", "Missing"},
+                    QStringLiteral("No Deck named Missing. Run 'omacards decks' to see available Decks."));
+    expectTextError({"review", "-c", "any-card", "-r", "3", "--deck", "Skipped"},
+                    expectedUnreadableDeckError("Skipped", skipped));
+    expectTextError({"review", "-c", "missing", "-r", "3", "--deck", "Empty"}, QStringLiteral("No such card: missing"));
 }
 
 void TestCli::flagEqualsFormsMatchSeparateArgs() {
