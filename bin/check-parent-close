@@ -1,0 +1,83 @@
+#!/bin/sh
+set -eu
+
+# Fail a parent close while any of its native sub-issues is open. The children
+# come from the tracker's sub-issue edges and never from a list a caller
+# supplies, so a guessed child list cannot satisfy the check. A parent with no
+# recorded sub-issues is unverifiable for the same reason. Fixtures pass
+# --issue-file; normal use reads the parent with gh.
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+: "$ROOT"
+
+usage() {
+    printf 'Usage: check-parent-close <parent> [--issue-file PATH]\n' >&2
+}
+
+if [ "$#" -eq 0 ]; then
+    usage
+    exit 2
+fi
+case "$1" in
+    ''|*[!0-9]*) usage; exit 2 ;;
+esac
+parent=$1
+shift
+issue_file=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --issue-file)
+            [ "$#" -ge 2 ] || { usage; exit 2; }
+            issue_file=$2
+            shift 2
+            ;;
+        *)
+            usage
+            exit 2
+            ;;
+    esac
+done
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+
+if [ -n "$issue_file" ]; then
+    if [ ! -f "$issue_file" ]; then
+        printf 'ERROR no such issue file: %s\n' "$issue_file" >&2
+        exit 1
+    fi
+    issue_source=$issue_file
+else
+    issue_source="$tmp/issue.json"
+    if ! gh issue view "$parent" --json number,subIssues > "$issue_source"; then
+        printf 'ERROR could not read parent #%s\n' "$parent" >&2
+        exit 1
+    fi
+fi
+
+if ! jq -e 'type == "object"' "$issue_source" > /dev/null 2>&1; then
+    printf 'ERROR parent #%s source is not a JSON object\n' "$parent" >&2
+    exit 1
+fi
+
+# gh answers subIssues as {"nodes": [...]}; a bare array is accepted so a
+# fixture can stay short. An unknown state counts as open.
+jq -r '
+    (.subIssues // []) as $sub | (if ($sub | type) == "object" then ($sub.nodes // []) else $sub end)
+    | .[]
+    | [(.number | tostring), ((.state // "") | ascii_upcase)]
+    | @tsv
+' "$issue_source" > "$tmp/children"
+
+total=$(wc -l < "$tmp/children" | tr -d ' ')
+if [ "$total" -eq 0 ]; then
+    printf 'PARENT UNVERIFIABLE #%s: no sub-issues recorded, so no child list can prove it done\n' "$parent"
+    exit 1
+fi
+
+open=$(awk -F '\t' '$2 != "CLOSED" { print "#" $1 }' "$tmp/children" | paste -sd ' ' -)
+if [ -n "$open" ]; then
+    printf 'PARENT OPEN #%s: children still open: %s\n' "$parent" "$open"
+    exit 1
+fi
+
+printf 'PARENT OK #%s: %s children closed\n' "$parent" "$total"
