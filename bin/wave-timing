@@ -7,11 +7,14 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
 usage() {
     printf 'Usage: wave-timing [--ledger PATH] [--check] [--threshold SECONDS]\n' >&2
+    printf '                    [--check-idle] [--idle-threshold SECONDS]\n' >&2
 }
 
 ledger="$ROOT/docs/agents/wiki/backlog-queue-ledger.md"
 check_only=0
+check_idle=0
 threshold=120
+idle_threshold=300
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --ledger)
@@ -23,9 +26,18 @@ while [ "$#" -gt 0 ]; do
             check_only=1
             shift
             ;;
+        --check-idle)
+            check_idle=1
+            shift
+            ;;
         --threshold)
             [ "$#" -ge 2 ] || { usage; exit 2; }
             threshold=$2
+            shift 2
+            ;;
+        --idle-threshold)
+            [ "$#" -ge 2 ] || { usage; exit 2; }
+            idle_threshold=$2
             shift 2
             ;;
         *)
@@ -36,6 +48,9 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$threshold" in
+    ''|*[!0-9]*) usage; exit 2 ;;
+esac
+case "$idle_threshold" in
     ''|*[!0-9]*) usage; exit 2 ;;
 esac
 
@@ -148,11 +163,106 @@ awk -F '\t' -v threshold="$threshold" '
     }
 ' "$tmp/sorted" > "$tmp/chains"
 
-cat "$tmp/totals" "$tmp/chains"
+# Idle intervals: the wave window minus the busy spans in the timing rows. A
+# stretch no implementer was working in is reported once it exceeds the idle
+# threshold. The optional label block names why each stretch happened; an
+# unlabelled stretch is still reported.
+awk '
+    /<!-- wave-idle-start -->/ { starts++; inside = 1; next }
+    /<!-- wave-idle-end -->/ { ends++; inside = 0; next }
+    inside { print }
+    END { if (starts > 1 || ends > 1 || starts != ends || inside) exit 1 }
+' "$ledger" > "$tmp/idle-section" || {
+    printf 'ERROR malformed wave idle section: %s\n' "$ledger" >&2
+    exit 1
+}
+
+if ! awk -F '[|]' '
+    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+    function secs(t,    p) {
+        if (t !~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/) return -1
+        split(t, p, ":")
+        if (p[1] > 23 || p[2] > 59 || p[3] > 59) return -1
+        return p[1] * 3600 + p[2] * 60 + p[3]
+    }
+    /^\|/ {
+        from = trim($2); to = trim($3); reason = trim($4)
+        if (from == "from" || from ~ /^-+$/) next
+        if (NF != 5 || secs(from) < 0 || secs(to) < 0 || secs(from) > secs(to)) bad = 1
+        if (reason != "decision" && reason != "backstop" && reason != "bookkeeping" &&
+            reason != "diagnosis") bad = 1
+        print from "\t" to "\t" reason
+    }
+    END { if (bad) exit 1 }
+' "$tmp/idle-section" > "$tmp/labels"; then
+    printf 'ERROR malformed wave idle section: %s\n' "$ledger" >&2
+    exit 1
+fi
+
+awk -F '\t' -v labels="$tmp/labels" -v threshold="$idle_threshold" '
+    function secs(t,    p) {
+        if (t == "-") return -1
+        split(t, p, ":")
+        return p[1] * 3600 + p[2] * 60 + p[3]
+    }
+    function clock(t,    h, m, s) {
+        h = int(t / 3600); m = int((t % 3600) / 60); s = t % 60
+        return sprintf("%02d:%02d:%02d", h, m, s)
+    }
+    function emit(from, to,    i, reason, dur) {
+        dur = to - from + 1
+        idle_total += dur
+        if (dur <= threshold) return
+        reason = "unlabelled"
+        for (i = 1; i <= nlab; i++)
+            if (from >= lab_from[i] && from <= lab_to[i]) { reason = lab_reason[i]; break }
+        printf "IDLE %s..%s (%ds) reason %s\n", clock(from), clock(to), dur, reason
+        long_gaps++
+    }
+    BEGIN {
+        while ((getline line < labels) > 0) {
+            split(line, field, "\t")
+            nlab++
+            lab_from[nlab] = secs(field[1]); lab_to[nlab] = secs(field[2]); lab_reason[nlab] = field[3]
+        }
+    }
+    {
+        start = $3
+        if (start < 0) next
+        if (lo == "" || start < lo) lo = start
+        end = ($4 >= 0) ? $4 : (($5 >= 0) ? $5 : start)
+        if (end > hi) hi = end
+        n++; starts[n] = start; ends[n] = end
+    }
+    END {
+        if (n > 0 && lo != "") {
+            for (i = 1; i <= n; i++)
+                for (t = starts[i]; t < ends[i]; t++) busy[t] = 1
+            # The final second closes the span, so the scan stops before it
+            # and a trailing stretch ends at hi - 1.
+            gap = -1
+            for (t = lo; t < hi; t++) {
+                if (!busy[t]) { if (gap < 0) gap = t; continue }
+                if (gap >= 0) { emit(gap, t - 1); gap = -1 }
+            }
+            if (gap >= 0) emit(gap, hi - 1)
+        }
+        printf "IDLE_TOTAL %ds\n", idle_total
+        printf "IDLE_LONG %d over %ds\n", long_gaps, threshold
+    }
+' "$tmp/rows" > "$tmp/idle"
+
+cat "$tmp/totals" "$tmp/chains" "$tmp/idle"
 
 if [ "$check_only" -eq 1 ]; then
     breaches=$(grep -c '^CHAIN ' "$tmp/chains" || true)
     if [ "$breaches" -gt 0 ]; then
+        exit 1
+    fi
+fi
+if [ "$check_idle" -eq 1 ]; then
+    long_gaps=$(awk '$1 == "IDLE_LONG" { print $2 }' "$tmp/idle")
+    if [ "$long_gaps" -gt 0 ]; then
         exit 1
     fi
 fi
