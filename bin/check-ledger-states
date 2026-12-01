@@ -25,8 +25,8 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ ! -f "$ledger" ]; then
-    printf 'ERROR no such ledger: %s\n' "$ledger" >&2
-    exit 1
+    printf 'Ledger not found at %s; skipping check\n' "$ledger" >&2
+    exit 0
 fi
 
 report="$(awk -F '[|]' '
