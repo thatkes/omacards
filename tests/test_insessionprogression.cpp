@@ -190,6 +190,35 @@ void TestInSessionProgression::pendingRepeatsIsACopy() {
     QCOMPARE(progression.next(1000).cardId, QStringLiteral("a"));
 }
 
+void TestInSessionProgression::pendingRepeatsIncludeThePresentedRepeat() {
+    InSessionProgression progression;
+    progression.buildReview({QStringLiteral("repeat")}, {}, {{QStringLiteral("repeat"), 500}});
+
+    // An expired repeat is presented and leaves the waiting pool.
+    QCOMPARE(progression.next(1200).cardId, QStringLiteral("repeat"));
+    QCOMPARE(progression.pendingRepeatCount(), 0);
+
+    // Its deadline survives for a rebuild even though the card is not waiting.
+    QCOMPARE(progression.pendingRepeats().value(QStringLiteral("repeat")), qint64(500));
+    InSessionProgression rebuilt;
+    rebuilt.buildReview({QStringLiteral("other")}, {}, progression.pendingRepeats());
+    QCOMPARE(rebuilt.pendingRepeatCount(), 1);
+    QCOMPARE(rebuilt.pendingRepeats().value(QStringLiteral("repeat")), qint64(500));
+}
+
+void TestInSessionProgression::removeDropsThePresentedRepeatDeadline() {
+    InSessionProgression progression;
+    progression.buildReview({QStringLiteral("a")});
+    QCOMPARE(progression.next(1000).cardId, QStringLiteral("a"));
+    progression.repeatAfter(QStringLiteral("a"), 5000);
+    QCOMPARE(progression.next(1000).cardId, QStringLiteral("a")); // the repeat itself
+
+    QCOMPARE(progression.pendingRepeatCount(), 0);
+    QCOMPARE(progression.pendingRepeats().value(QStringLiteral("a")), qint64(5000));
+    progression.remove(QStringLiteral("a"));
+    QVERIFY(progression.pendingRepeats().isEmpty());
+}
+
 void TestInSessionProgression::buildCramKeepsTheGivenOrder() {
     InSessionProgression progression;
     progression.buildCram(cardsWithIds({"c1", "c2", "c3"}));

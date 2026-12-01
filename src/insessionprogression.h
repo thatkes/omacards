@@ -20,8 +20,10 @@ struct CramEntry {
 };
 
 // Owns the in-session order of cards, Cram Leitner boxes and Review Pending
-// repeat timing. It knows nothing about rendering, SQLite or QML; callers
-// supply the policy (ordered Cards and Ratings) and present the results.
+// repeat timing. It keeps every Pending deadline, including the Flashcard on
+// screen, so a rebuild can restore a repeat the Store cannot report yet. It
+// knows nothing about rendering, SQLite or QML; callers supply the policy
+// (ordered Cards and Ratings) and present the results.
 class InSessionProgression {
 public:
     enum class Next { Ready, Finished };
@@ -59,8 +61,11 @@ public:
     void repeatAfter(const QString &id, qint64 notBefore);
     void advanceCram(const QString &id, Rating rating);
 
+    // Waiting Pending repeats only: the Flashcard on screen is not waiting.
     int pendingRepeatCount() const { return m_reviewAgainNotBefore.size(); }
-    QHash<QString, qint64> pendingRepeats() const { return m_reviewAgainNotBefore; }
+    // Every Pending deadline, including the presented Flashcard's, so a rebuild
+    // restores the card that was on screen instead of the Store's next state.
+    QHash<QString, qint64> pendingRepeats() const;
     bool empty() const { return m_reviewQueue.isEmpty() && m_cramById.isEmpty(); }
 
 private:
@@ -91,6 +96,10 @@ private:
     QStringList m_reviewQueue;
     QSet<QString> m_reviewQueueIds;
     QHash<QString, qint64> m_reviewAgainNotBefore;
+    // The presented Flashcard's Pending deadline. next() moves it out of the
+    // waiting pool with the card, and this one slot is the only copy.
+    QString m_presentedId;
+    qint64 m_presentedPendingDeadline = 0;
     qint64 m_cramReviews = 0;
     int m_currentLeitnerBox = 0;
 };

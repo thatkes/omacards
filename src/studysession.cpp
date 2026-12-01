@@ -38,7 +38,6 @@ void StudySession::setMode(const QString &mode) {
     // notification so subscribers never see a half-switched session.
     m_repeatTimer.stop();
     m_progression.clear();
-    m_currentPendingDeadline = 0;
     m_sessionRatedIds.clear();
     m_sessionAddedIds.clear();
     m_reviewed = 0;
@@ -56,12 +55,11 @@ void StudySession::rebuildQueue(const QString &deckName, bool notifyStats) {
     if (deckName != m_deckName)
         m_sessionAddedIds.clear();
     m_deckName = deckName;
-    // A watcher refresh can rebuild the queue while a repeat is pending. Keep
-    // those deadlines for cards that are still available; a cram queue is
-    // rebuilt from scratch and clears them instead.
-    QHash<QString, qint64> pending = m_progression.pendingRepeats();
-    if (!m_currentId.isEmpty() && m_currentPendingDeadline > 0)
-        pending.insert(m_currentId, m_currentPendingDeadline);
+    // A watcher refresh can rebuild the queue while a repeat is pending. The
+    // progression owns every deadline, including the presented Flashcard's, so
+    // the copy below is all a rebuild needs; a cram queue is built from scratch
+    // and clears them instead.
+    const QHash<QString, qint64> pending = m_progression.pendingRepeats();
     m_repeatTimer.stop();
     m_math.clearPendingMath();
     m_currentId.clear();
@@ -115,7 +113,6 @@ void StudySession::startFresh(const QString &deckName) {
     // previous Study session's Pending repeats, Leitner boxes and live counters.
     m_repeatTimer.stop();
     m_progression.clear();
-    m_currentPendingDeadline = 0;
     m_sessionRatedIds.clear();
     m_sessionAddedIds.clear();
     m_reviewed = 0;
@@ -309,12 +306,10 @@ void StudySession::startRepeatTimer(qint64 waitMs) {
 void StudySession::presentCard(bool notifyStats) {
     m_showingAnswer = false;
     const bool cram = m_mode == StudyMode::Cram;
-    const QHash<QString, qint64> pendingBefore = m_progression.pendingRepeats();
     const InSessionProgression::NextResult next = m_progression.next(QDateTime::currentMSecsSinceEpoch());
 
     if (next.kind == InSessionProgression::Next::Finished) {
         m_currentId.clear();
-        m_currentPendingDeadline = 0;
         m_question.clear();
         m_answer.clear();
         m_repeatTimer.stop();
@@ -324,7 +319,6 @@ void StudySession::presentCard(bool notifyStats) {
         return;
     }
     m_currentId = next.cardId;
-    m_currentPendingDeadline = pendingBefore.value(next.cardId, 0);
     startRepeatTimer(next.waitMs);
 
     const Card *card = m_decks.cardById(m_currentId);

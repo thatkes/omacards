@@ -15,6 +15,8 @@ private slots:
     void pendingAlreadyDueIsNotDuplicated();
     void repeatAfterOverwritesDeadline();
     void pendingRepeatsIsACopy();
+    void pendingRepeatsIncludeThePresentedRepeat();
+    void removeDropsThePresentedRepeatDeadline();
     void buildCramKeepsTheGivenOrder();
     void advanceCramPromotesAndResetsTheCurrentLeitnerBox();
     void cramIntervalsCountOtherCards();
