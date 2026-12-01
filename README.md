@@ -101,7 +101,7 @@ Add `--json` for `rendered` and `cached` counts. The first render may download T
 | `?`, `F1` | Shortcut overlay |
 | `Q` | Quit |
 
-Closing the window quits the app. While omacards is open, the tray tooltip shows the number of Due cards; clicking it opens a Review Study session.
+Closing the window quits the app.
 
 `B` opens the card browser. It searches questions, answers and tags, and each card can be edited or deleted there. The selected row is highlighted; `J`/`K` (or the arrow keys) move it, `Enter` edits it and `Delete` removes it. Clicking a row selects it, and `/` jumps to the search field. Card and deck edits are undoable with `Ctrl+Z`; `Ctrl+Shift+Z` (or `Ctrl+Y`) redoes them. The same history covers GUI edits, GUI imports and deck deletions. CLI writes run in separate processes and are not part of the GUI undo history. Ratings are intentionally not undoable, so a lapse cannot be erased by accident.
 
@@ -117,7 +117,7 @@ Press `,` (or the gear button) to open the Settings screen. Settings are stored 
 
 Again repeats come back after a 60-second break in the same session. Set `OMACARDS_AGAIN_DELAY_MS` (milliseconds) to adjust that break; `0` shows the card immediately.
 
-Due cards are shown before New cards, and New cards follow deck-file order. The tray count and due badge reflect the Available cards in the study queue after the New-card allowance. `omacards config` exposes the same Settings to agents.
+Due cards are shown before New cards, and New cards follow deck-file order. The due badge reflects the Available cards in the study queue after the New-card allowance. `omacards config` exposes the same Settings to agents.
 
 ## Deck format
 
@@ -278,7 +278,6 @@ src/studyplanner.{h,cpp}  due counts and availability from a scheduling snapshot
 src/studysession.{h,cpp}  one study sitting: cards, ratings and live counters
 src/ratingrecording.{h,cpp}  FSRS rating writes to scheduling state and review history
 src/mathrender.{h,cpp}   LaTeX to SVG with Unicode fallback
-src/traycontroller.{h,cpp}  system tray icon, menu and activation
 src/main.cpp             app setup, CLI dispatch and QML wiring
 src/Main.qml             window, keyboard, layout
 src/config.h             study defaults and bounds shared by GUI, CLI and scheduler

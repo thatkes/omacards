@@ -2,7 +2,6 @@
 #include "backend.h"
 #include "cli.h"
 #include "theme.h"
-#include "traycontroller.h"
 #include "translator.h"
 
 #include <QApplication>
@@ -11,7 +10,6 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
-#include <QSystemTrayIcon>
 #include <QUrl>
 
 #include <memory>
@@ -78,12 +76,6 @@ int main(int argc, char *argv[]) {
         QMetaObject::invokeMethod(window, "requestActivate", Qt::QueuedConnection);
     };
     QObject::connect(&backend, &Backend::showWindowRequested, window, activate);
-
-    // Keep the controller alive for the whole event loop. A stack-local object
-    // declared inside the if would die before app.exec() returns.
-    std::unique_ptr<TrayController> tray;
-    if (QSystemTrayIcon::isSystemTrayAvailable())
-        tray = std::make_unique<TrayController>(backend, theme, activate);
 
     return app.exec();
 }

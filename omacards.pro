@@ -11,7 +11,6 @@ CORE_PROJECT = $$PWD/src/core.pro
 include(src/corelink.pri)
 
 SOURCES += \
-    src/main.cpp \
-    src/traycontroller.cpp
+    src/main.cpp
 
 RESOURCES += src/resources.qrc
