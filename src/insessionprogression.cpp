@@ -9,6 +9,8 @@ void InSessionProgression::clear() {
     m_reviewQueue.clear();
     m_reviewQueueIds.clear();
     m_reviewAgainNotBefore.clear();
+    m_presentedId.clear();
+    m_presentedPendingDeadline = 0;
     m_cramReviews = 0;
     m_currentLeitnerBox = 0;
 }
@@ -69,6 +71,13 @@ void InSessionProgression::makePendingAvailable(qint64 now) {
         m_reviewAgainNotBefore[m_reviewQueue.at(oldest)] = now;
 }
 
+QHash<QString, qint64> InSessionProgression::pendingRepeats() const {
+    QHash<QString, qint64> deadlines = m_reviewAgainNotBefore;
+    if (m_presentedPendingDeadline > 0)
+        deadlines.insert(m_presentedId, m_presentedPendingDeadline);
+    return deadlines;
+}
+
 void InSessionProgression::buildCram(const QVector<Card> &orderedCards) {
     clear();
     for (int i = 0; i < orderedCards.size(); ++i) {
@@ -120,6 +129,10 @@ InSessionProgression::NextResult InSessionProgression::next(qint64 now) {
 
     const QString chosen = m_reviewQueue.takeAt(ready);
     m_reviewQueueIds.remove(chosen);
+    // The card leaves the waiting pool with its deadline; the presented slot
+    // keeps that deadline until the card is rated or removed.
+    m_presentedId = chosen;
+    m_presentedPendingDeadline = m_reviewAgainNotBefore.value(chosen, 0);
     m_reviewAgainNotBefore.remove(chosen);
     result.kind = Next::Ready;
     result.cardId = chosen;
@@ -185,6 +198,10 @@ void InSessionProgression::remove(const QString &id) {
     m_reviewQueue.removeAll(id);
     m_reviewQueueIds.remove(id);
     m_reviewAgainNotBefore.remove(id);
+    if (id == m_presentedId) {
+        m_presentedId.clear();
+        m_presentedPendingDeadline = 0;
+    }
     eraseCramEntry(id);
 }
 
