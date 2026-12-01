@@ -15,7 +15,7 @@
 
 #include <functional>
 
-// Owns one study sitting: card presentation, ratings, status and the live
+// Owns one Study session: card presentation, ratings, status and the live
 // counters. InSessionProgression owns card order, Cram Leitner boxes and
 // Pending repeat deadlines; the Study session supplies the Cram order and Ratings.
 // Deck files stay in DeckRepository, Rating recording writes Scheduling state
@@ -39,7 +39,7 @@ public:
     void rebuild(const QString &deckName);
     // Rebuild for a freshly chosen deck: no pending repeats, Leitner boxes or
     // session counters from the previous deck survive the switch. An empty
-    // name starts an All-decks Review sitting from the planner's full scope.
+    // name starts an All-decks Review Study session from the planner's full scope.
     void startFresh(const QString &deckName);
     void updateDueCount();
     void setStatus(const QString &status);

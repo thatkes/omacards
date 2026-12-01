@@ -396,7 +396,7 @@ void TestStudyPlanner::configureLimitsAndCounts() {
     QCOMPARE(planner.deckNew(99), 0);
 
     // A filter still reports one entry per deck, with only the selected deck
-    // filled in. Every Deck has its own budget, so the filtered and unfiltered
+    // filled in. Every Deck has its own allowance, so the filtered and unfiltered
     // views agree on Beta's New cards.
     const StudyPlanner::Availability betaOnly = planner.availability("Beta");
     QCOMPARE(idsOf(betaOnly.due), QStringList({"due-c"}));
@@ -503,7 +503,7 @@ void TestStudyPlanner::refreshRecomputesNewAllowanceFromReviewHistory() {
     QCOMPARE(planner.newCount(), 1);
 }
 
-void TestStudyPlanner::updateNewBudgetTracksRecordedRatings() {
+void TestStudyPlanner::updateNewAllowancesTracksRecordedRatings() {
     QTemporaryDir dir;
     const QString database = dir.filePath("state.db");
     Store store(database);
@@ -526,16 +526,16 @@ void TestStudyPlanner::updateNewBudgetTracksRecordedRatings() {
     const FsrsState state = Fsrs::review(Fsrs::initial(), 3, now).state;
     store.recordRating("new-a", 3, now, state, 1, true, deck.name);
     store.recordRating("new-a", 3, now + 1, state, 1, true, deck.name); // DISTINCT: same card twice
-    planner.updateNewBudget(&error);
+    planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty());
     QCOMPARE(planner.newCount(), 2);
 
     store.recordRating("new-b", 3, now, state, 1, true, deck.name);
-    planner.updateNewBudget(&error);
+    planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty());
     QCOMPARE(planner.newCount(), 1);
 
-    // A failed refresh invalidates the snapshot; updateNewBudget must stay a no-op.
+    // A failed refresh invalidates the snapshot; updateNewAllowances must stay a no-op.
     QVERIFY(runSql(database, QStringLiteral("planner-drop-for-budget"), QStringLiteral("DROP TABLE cards")));
     error.clear();
     QVERIFY(!planner.refresh(&error));
@@ -544,7 +544,7 @@ void TestStudyPlanner::updateNewBudgetTracksRecordedRatings() {
 
     QVERIFY(runSql(database, QStringLiteral("planner-restore-for-budget"), QString::fromLatin1(kCreateCardsSql)));
     error.clear();
-    planner.updateNewBudget(&error);
+    planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty()); // no store call while the snapshot is invalid
     QVERIFY(!store.lastError().isEmpty());
     QCOMPARE(planner.newCount(), 0);
@@ -816,7 +816,7 @@ void TestStudyPlanner::availabilityMemoisesPerDeckNameAndGeneration() {
     planner.configure(2, 0);
     QVERIFY(planner.refresh(&error));
 
-    // Each Deck has its own budget, so alternating the filtered and unfiltered
+    // Each Deck has its own allowance, so alternating the filtered and unfiltered
     // keys cannot spend another Deck's allowance.
     QCOMPARE(idsOf(planner.availability().newCards), QStringList({"alpha-1", "alpha-2", "beta-1", "beta-2"}));
     QCOMPARE(idsOf(planner.availability("Beta").newCards), QStringList({"beta-1", "beta-2"}));
@@ -843,23 +843,23 @@ void TestStudyPlanner::availabilityMemoisesPerDeckNameAndGeneration() {
     QCOMPARE(planner.newCount(), 4); // two New cards in each Deck
 
     // configure() changes the interpretation of the snapshot and
-    // updateNewBudget() recomputes the allowance; both drop the memo.
+    // updateNewAllowances() recomputes the allowance; both drop the memo.
     planner.configure(4, 0);
-    planner.updateNewBudget(&error);
+    planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty());
     QCOMPARE(planner.newCount(), 4);
 
     // Return to two per Deck: one New rating in Alpha must leave Beta's two
     // cards available while Alpha drops to a single New card.
     planner.configure(2, 0);
-    planner.updateNewBudget(&error);
+    planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty());
     QCOMPARE(planner.newCount(), 4);
 
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const FsrsState state = Fsrs::review(Fsrs::initial(), 3, now).state;
     store.recordRating(alpha1.id, 3, now, state, 1, true, alpha.name);
-    planner.updateNewBudget(&error);
+    planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty());
     QCOMPARE(planner.newCount(), 3); // Alpha has one left, Beta still has two
     QCOMPARE(planner.availableCount("Beta"), 2);

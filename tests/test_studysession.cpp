@@ -717,7 +717,7 @@ void TestStudySession::rebuildKeepsUnratedAdditionalNewCards() {
     QVERIFY(fixture.prepare("Study", {"Q1", "Q2", "Q3", "Q4"}, &error));
     fixture.planner.configure(1, 0);
     QString storeError;
-    fixture.planner.updateNewBudget(&storeError);
+    fixture.planner.updateNewAllowances(&storeError);
     fixture.session.rebuild("Study");
     QVERIFY(fixture.session.question().contains("Q1"));
 

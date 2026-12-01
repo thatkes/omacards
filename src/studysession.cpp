@@ -32,7 +32,7 @@ void StudySession::setMode(const QString &mode) {
     if (mode == Domain::toString(m_mode))
         return;
     m_mode = Domain::modeFromString(mode);
-    // A mode switch is a new sitting for this deck: nothing from the old mode's
+    // A mode switch is a new Study session for this deck: nothing from the old mode's
     // queue, Pending repeats or timer survives it. rebuildQueue() presents the
     // new mode's first Flashcard; the counters settle before the one stats
     // notification so subscribers never see a half-switched session.
@@ -84,7 +84,7 @@ void StudySession::rebuildQueue(const QString &deckName, bool notifyStats) {
         QStringList newIds;
         m_planner.reviewIds(deckName, &dueIds, &newIds);
         m_progression.buildReview(dueIds, newIds, pending);
-        // Add 5 cards live only in this sitting. A watcher refresh rebuilds
+        // Add 5 cards live only in this Study session. A watcher refresh rebuilds
         // the queue from the Store, so put unrated session cards back in their
         // original order. Rated cards stay out; their Pending repeats, if
         // any, were restored above from the progression's deadlines.
@@ -111,8 +111,8 @@ void StudySession::rebuildQueue(const QString &deckName, bool notifyStats) {
 }
 
 void StudySession::startFresh(const QString &deckName) {
-    // A different Deck is a new sitting. Keep the Study mode, but drop the
-    // previous sitting's Pending repeats, Leitner boxes and live counters.
+    // A different Deck is a new Study session. Keep the Study mode, but drop the
+    // previous Study session's Pending repeats, Leitner boxes and live counters.
     m_repeatTimer.stop();
     m_progression.clear();
     m_currentPendingDeadline = 0;
@@ -238,7 +238,7 @@ bool StudySession::addAdditionalNew(int count) {
         return false;
     m_sessionAddedIds << added;
 
-    // No Store write: these cards are queue content for this sitting only.
+    // No Store write: these cards are queue content for this Study session only.
     m_progression.appendReview(added);
     presentCard(false);
     return true;
@@ -290,7 +290,7 @@ void StudySession::answerReview(Rating rating, double desiredRetention) {
     m_progression.remove(card->id);
     if (rating == Rating::Again) {
         // Keep the FSRS due date above, but give the card one more appearance
-        // in this sitting after a short break.
+        // in this Study session after a short break.
         m_progression.repeatAfter(card->id, now + m_repeatDelayMs);
     }
     refreshDueCount();

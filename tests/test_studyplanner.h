@@ -14,7 +14,7 @@ private slots:
     void configureLimitsAndCounts();
     void futureReviewsAreNotAvailable();
     void refreshRecomputesNewAllowanceFromReviewHistory();
-    void updateNewBudgetTracksRecordedRatings();
+    void updateNewAllowancesTracksRecordedRatings();
     void reviewIdsFollowAvailabilityOrder();
     void cardListFiltersAndFormats();
     void deckSummariesReportCounts();

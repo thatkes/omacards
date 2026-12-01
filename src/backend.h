@@ -90,8 +90,8 @@ public:
     int dueCount() const { return m_session.dueCount(); }
     int newCount() const { return m_planner.newCount(m_currentDeck); }
     // Empty deck names mean the Current Deck, matching the Home and CLI views.
-    int newCardsOnStudyDay(const QString &deckName = {}) const;
-    int newRemaining(const QString &deckName = {}) const;
+    int newCardsOnStudyDay(const QString &deckId = {}) const;
+    int newRemaining(const QString &deckId = {}) const;
     bool canAddNew() const {
         return m_mode == StudyMode::Review && !m_session.hasCard() && m_session.canAddAdditionalNew();
     }
@@ -236,7 +236,7 @@ private:
     QString m_persistedDeck;
     QHash<QString, qint64> m_lastStudied;
     StudyMode m_mode = StudyMode::Review;
-    // The Home button widens only the live sitting. Watcher refreshes must keep
+    // The Home button widens only the live Study session. Watcher refreshes must keep
     // that scope; any other study entry point drops it.
     bool m_allDueSession = false;
     QString m_cardFilter;

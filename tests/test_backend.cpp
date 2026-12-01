@@ -947,7 +947,7 @@ void TestBackend::qmlStudyAllDueStartsFreshAcrossDecks() {
     QVERIFY(backend.createCard("Beta", "Beta question", "B1", "basic", {}, &error));
     backend.selectDeck("Alpha");
 
-    // Dirty the Current Deck sitting with a Pending repeat and a counter.
+    // Dirty the Current Deck Study session with a Pending repeat and a counter.
     QVERIFY(backend.question().contains(QStringLiteral("Alpha first")));
     const QString repeatedId = backend.currentCardId();
     backend.reveal();
@@ -1440,7 +1440,7 @@ void TestBackend::qmlStudySelectorSwitchesDeckFreshViaVisibleRow() {
     QVERIFY(!fixture.view->window->property("statsVisible").toBool());
     QVERIFY(!fixture.view->window->property("helpVisible").toBool());
 
-    // Moving the Candidate highlights a row without changing the sitting.
+    // Moving the Candidate highlights a row without changing the Study session.
     QTest::keyClick(window, Qt::Key_BracketRight);
     QVERIFY(QTest::qWaitFor(
         [&]() { return selectorCandidate(*fixture.view, QStringLiteral("studyDeckPopup")) == QString("Beta"); }, 1000));
@@ -1448,7 +1448,7 @@ void TestBackend::qmlStudySelectorSwitchesDeckFreshViaVisibleRow() {
     QCOMPARE(fixture.backend.currentDeck(), QString("Alpha"));
     QCOMPARE(fixture.backend.reviewed(), 1);
 
-    // Escape discards the Candidate and leaves the sitting untouched.
+    // Escape discards the Candidate and leaves the Study session untouched.
     QTest::keyClick(window, Qt::Key_Escape);
     QVERIFY(waitForPickerOpen(*fixture.view, QStringLiteral("studyDeckSelector"), false));
     QVERIFY(!selector->property("open").toBool());
@@ -1456,7 +1456,7 @@ void TestBackend::qmlStudySelectorSwitchesDeckFreshViaVisibleRow() {
     QCOMPARE(fixture.backend.currentDeck(), QString("Alpha"));
     QCOMPARE(fixture.backend.reviewed(), 1);
 
-    // Rate Again so the sitting is dirty, then commit a different deck.
+    // Rate Again so the Study session is dirty, then commit a different deck.
     QTest::keyClick(window, Qt::Key_1);
     QVERIFY(QTest::qWaitFor([&]() { return fixture.backend.reviewed() == 2; }, 1000));
     QCOMPARE(fixture.backend.reviewed(), 2);
@@ -3135,7 +3135,7 @@ void TestBackend::deckSwitchStartsFreshSession() {
         QVERIFY(backend.question().contains("Q3"));
         backend.selectDeck("First");
         // Switching back starts over: the Pending repeat and the counters from
-        // the old sitting do not follow the learner to the new one.
+        // the old Study session do not follow the learner to the new one.
         const QString freshQuestion = backend.question();
         QVERIFY(!freshQuestion.isEmpty());
         QCOMPARE(backend.reviewed(), 0);
