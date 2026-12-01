@@ -49,6 +49,9 @@ public:
     // next card transition; it never selects or presents a Flashcard.
     void makePendingAvailable(qint64 now);
 
+    // Order fixed on 2026-12-01 by #194: an available Pending repeat competes
+    // with the other ready cards and the earliest deadline wins; a queued card
+    // with no deadline comes after every repeat that is already due.
     NextResult next(qint64 now);
     // Read-only look at the next cards; used for prefetching only. It never
     // consumes a Card, changes a deadline or advances a Leitner box.

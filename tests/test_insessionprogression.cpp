@@ -100,14 +100,17 @@ void TestInSessionProgression::pendingRepeatWaitComesFromNextResult() {
 
     InSessionProgression clamped;
     clamped.buildReview({"ready", "overdue", "later"}, {}, {{"overdue", 500}, {"later", 1500}});
-    const InSessionProgression::NextResult readyWithOverdue = clamped.next(1200);
-    QCOMPARE(readyWithOverdue.kind, InSessionProgression::Next::Ready);
-    QCOMPARE(readyWithOverdue.cardId, QStringLiteral("ready"));
-    QCOMPARE(readyWithOverdue.waitMs, qint64(1)); // an elapsed deadline is clamped
-
+    // #194: the elapsed repeat competes with the ready card and its earlier
+    // deadline wins, even though "ready" comes first in the queue.
     const InSessionProgression::NextResult overdue = clamped.next(1200);
+    QCOMPARE(overdue.kind, InSessionProgression::Next::Ready);
     QCOMPARE(overdue.cardId, QStringLiteral("overdue"));
     QCOMPARE(overdue.waitMs, qint64(300));
+
+    const InSessionProgression::NextResult readyAfterOverdue = clamped.next(1200);
+    QCOMPARE(readyAfterOverdue.kind, InSessionProgression::Next::Ready);
+    QCOMPARE(readyAfterOverdue.cardId, QStringLiteral("ready"));
+    QCOMPARE(readyAfterOverdue.waitMs, qint64(300));
 
     const InSessionProgression::NextResult later = clamped.next(1200);
     QCOMPARE(later.kind, InSessionProgression::Next::Ready);
@@ -116,7 +119,21 @@ void TestInSessionProgression::pendingRepeatWaitComesFromNextResult() {
 
     InSessionProgression now;
     now.buildReview({"ready", "repeat"}, {}, {{"repeat", 1200}});
-    QCOMPARE(now.next(1200).waitMs, qint64(1)); // a deadline of "now" is clamped too
+    // A deadline of exactly now is already available, so the repeat competes
+    // and is presented before the queued card.
+    const InSessionProgression::NextResult presented = now.next(1200);
+    QCOMPARE(presented.cardId, QStringLiteral("repeat"));
+    QCOMPARE(presented.waitMs, qint64(0));
+}
+
+void TestInSessionProgression::dueRepeatCompetesWithReadyCards() {
+    InSessionProgression progression;
+    progression.buildReview({QStringLiteral("ready"), QStringLiteral("due")}, {}, {{QStringLiteral("due"), 400}});
+
+    const InSessionProgression::NextResult first = progression.next(1000);
+    QCOMPARE(first.kind, InSessionProgression::Next::Ready);
+    QCOMPARE(first.cardId, QStringLiteral("due")); // the earlier deadline jumps the queue
+    QCOMPARE(progression.next(1000).cardId, QStringLiteral("ready"));
 }
 
 void TestInSessionProgression::nextResultUsesSmallestPendingDeadline() {

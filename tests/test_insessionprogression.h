@@ -10,6 +10,7 @@ private slots:
     void reviewOrderComesFromNextResults();
     void upcomingPeeksWithoutConsuming();
     void pendingRepeatWaitComesFromNextResult();
+    void dueRepeatCompetesWithReadyCards();
     void nextResultUsesSmallestPendingDeadline();
     void rebuildPreservesAbsolutePendingDeadlines();
     void pendingAlreadyDueIsNotDuplicated();
