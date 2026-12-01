@@ -24,70 +24,68 @@ void TestDeckIdResolver::exactDeckNameWins() {
     const QVector<Deck> decks = {deckWith(QStringLiteral("Filename Deck"), QStringLiteral("/decks/Notes.txt")),
                                  deckWith(QStringLiteral("Notes"), QStringLiteral("/decks/Other.txt"))};
 
-    const DeckIdResolver::Result result =
+    const DeckIdResolver::Outcome outcome =
         DeckIdResolver::resolve(decks, QStringLiteral("/decks"), QStringLiteral("Notes"));
 
-    QVERIFY(result.deckId.has_value());
-    QCOMPARE(*result.deckId, QStringLiteral("Notes"));
-    QCOMPARE(result.failureReason, DeckIdResolver::FailureReason::None);
+    QVERIFY(outcome.resolved());
+    QVERIFY(!outcome.fileScoped());
+    QCOMPARE(outcome.deckId(), QStringLiteral("Notes"));
     // The exact name wins over the file-name fallback, so the path belongs
     // to the chosen Deck, not to the file the request happened to name.
-    QCOMPARE(result.deckPath, QStringLiteral("/decks/Other.txt"));
+    QCOMPARE(outcome.deckPath(), QStringLiteral("/decks/Other.txt"));
 }
 
 void TestDeckIdResolver::fileNameFallbackReturnsWrittenName() {
     const QVector<Deck> decks = {deckWith(QStringLiteral("Written Name"), QStringLiteral("/decks/Study-Guide.txt"))};
 
-    const DeckIdResolver::Result result =
+    const DeckIdResolver::Outcome outcome =
         DeckIdResolver::resolve(decks, QStringLiteral("/decks"), QStringLiteral("Study Guide"));
 
-    QVERIFY(result.deckId.has_value());
-    QCOMPARE(*result.deckId, QStringLiteral("Written Name"));
-    QCOMPARE(result.failureReason, DeckIdResolver::FailureReason::None);
-    QCOMPARE(result.deckPath, QStringLiteral("/decks/Study-Guide.txt"));
+    QVERIFY(outcome.resolved());
+    QCOMPARE(outcome.deckId(), QStringLiteral("Written Name"));
+    QCOMPARE(outcome.deckPath(), QStringLiteral("/decks/Study-Guide.txt"));
 }
 
 void TestDeckIdResolver::deckFileExtensionFallback() {
     const QVector<Deck> decks = {deckWith(QStringLiteral("Archived"), QStringLiteral("/decks/Old.deck"))};
 
-    const DeckIdResolver::Result result =
+    const DeckIdResolver::Outcome outcome =
         DeckIdResolver::resolve(decks, QStringLiteral("/decks"), QStringLiteral("Old"));
 
-    QVERIFY(result.deckId.has_value());
-    QCOMPARE(*result.deckId, QStringLiteral("Archived"));
-    QCOMPARE(result.failureReason, DeckIdResolver::FailureReason::None);
+    QVERIFY(outcome.resolved());
+    QCOMPARE(outcome.deckId(), QStringLiteral("Archived"));
 }
 
 void TestDeckIdResolver::textExtensionIsCheckedBeforeDeckExtension() {
     const QVector<Deck> decks = {deckWith(QStringLiteral("Text Deck"), QStringLiteral("/decks/Shared.txt")),
                                  deckWith(QStringLiteral("Deck File"), QStringLiteral("/decks/Shared.deck"))};
 
-    const DeckIdResolver::Result result =
+    const DeckIdResolver::Outcome outcome =
         DeckIdResolver::resolve(decks, QStringLiteral("/decks"), QStringLiteral("Shared"));
 
-    QVERIFY(result.deckId.has_value());
-    QCOMPARE(*result.deckId, QStringLiteral("Text Deck"));
-    QCOMPARE(result.failureReason, DeckIdResolver::FailureReason::None);
+    QVERIFY(outcome.resolved());
+    QCOMPARE(outcome.deckId(), QStringLiteral("Text Deck"));
 }
 
 void TestDeckIdResolver::emptyRequestReturnsNoId() {
     const QVector<Deck> decks = {deckWith(QStringLiteral("Deck"), QStringLiteral("/decks/Deck.txt"))};
 
-    const DeckIdResolver::Result result = DeckIdResolver::resolve(decks, QStringLiteral("/decks"), QString());
+    const DeckIdResolver::Outcome outcome = DeckIdResolver::resolve(decks, QStringLiteral("/decks"), QString());
 
-    QVERIFY(!result.deckId.has_value());
-    QCOMPARE(result.failureReason, DeckIdResolver::FailureReason::EmptyRequest);
+    QVERIFY(!outcome.resolved());
+    QVERIFY(!outcome.fileScoped());
+    QVERIFY(outcome.deckPath().isEmpty());
 }
 
-void TestDeckIdResolver::unknownRequestReturnsStructuredReason() {
+void TestDeckIdResolver::unknownRequestIsUnresolved() {
     const QVector<Deck> decks = {deckWith(QStringLiteral("Deck"), QStringLiteral("/decks/Deck.txt"))};
 
-    const DeckIdResolver::Result result =
+    const DeckIdResolver::Outcome outcome =
         DeckIdResolver::resolve(decks, QStringLiteral("/decks"), QStringLiteral("None"));
 
-    QVERIFY(!result.deckId.has_value());
-    QCOMPARE(result.failureReason, DeckIdResolver::FailureReason::UnknownDeck);
-    QVERIFY(result.deckPath.isEmpty());
+    QVERIFY(!outcome.resolved());
+    QVERIFY(!outcome.fileScoped());
+    QVERIFY(outcome.deckPath().isEmpty());
 }
 
 void TestDeckIdResolver::unloadedDeckFileCarriesCandidatePath() {
@@ -98,9 +96,25 @@ void TestDeckIdResolver::unloadedDeckFileCarriesCandidatePath() {
     QVERIFY(file.open(QIODevice::WriteOnly));
     file.close();
 
-    const DeckIdResolver::Result result = DeckIdResolver::resolve({}, dir.path(), QStringLiteral("Skipped"));
+    const DeckIdResolver::Outcome outcome = DeckIdResolver::resolve({}, dir.path(), QStringLiteral("Skipped"));
 
-    QVERIFY(!result.deckId.has_value());
-    QCOMPARE(result.failureReason, DeckIdResolver::FailureReason::UnloadedDeckFile);
-    QCOMPARE(result.deckPath, path);
+    QVERIFY(!outcome.resolved());
+    QVERIFY(outcome.fileScoped());
+    QCOMPARE(outcome.deckPath(), path);
+}
+
+void TestDeckIdResolver::outcomeAnswersTheConsumerDecision() {
+    // The two questions a CLI caller asks: may I act on a Deck id, and does the
+    // failure name a Deck file to report? Nothing else needs a reason branch.
+    const QVector<Deck> decks = {deckWith(QStringLiteral("Notes"), QStringLiteral("/decks/Notes.txt"))};
+
+    const DeckIdResolver::Outcome chosen =
+        DeckIdResolver::resolve(decks, QStringLiteral("/decks"), QStringLiteral("Notes"));
+    QVERIFY(chosen.resolved());
+    QVERIFY(!chosen.fileScoped());
+
+    const DeckIdResolver::Outcome missing =
+        DeckIdResolver::resolve(decks, QStringLiteral("/decks"), QStringLiteral("Missing"));
+    QVERIFY(!missing.resolved());
+    QVERIFY(!missing.fileScoped());
 }
