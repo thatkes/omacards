@@ -11,6 +11,7 @@ private slots:
     void deckFileExtensionFallback();
     void textExtensionIsCheckedBeforeDeckExtension();
     void emptyRequestReturnsNoId();
-    void unknownRequestReturnsStructuredReason();
+    void unknownRequestIsUnresolved();
     void unloadedDeckFileCarriesCandidatePath();
+    void outcomeAnswersTheConsumerDecision();
 };

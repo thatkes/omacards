@@ -704,21 +704,21 @@ int run(const QStringList &arguments) {
         if (options.deck.isEmpty())
             return fail(missingDeckMessage(), json);
         const QVector<Deck> warmDecks = DeckIO::loadAll(backend.decksDirectory());
-        const DeckIdResolver::Result resolved =
+        const DeckIdResolver::Outcome resolved =
             DeckIdResolver::resolve(warmDecks, backend.decksDirectory(), options.deck);
         QString targetPath;
         QVector<Deck> targets;
-        if (resolved.deckId) {
+        if (resolved.resolved()) {
             for (const Deck &deck : warmDecks) {
-                if (deck.name == *resolved.deckId)
+                if (deck.name == resolved.deckId())
                     targets << deck;
             }
-            targetPath = resolved.deckPath;
-        } else if (resolved.failureReason == DeckIdResolver::FailureReason::UnloadedDeckFile) {
+            targetPath = resolved.deckPath();
+        } else if (resolved.fileScoped()) {
             // Keep the file-scoped report and failure keys, but name the read
             // failure instead of claiming the Deck has no Cards.
-            return failEmptyDeck(options.deck, deckIssueReportForFile(resolved.deckPath), json,
-                                 unreadableDeckMessage(options.deck, resolved.deckPath));
+            return failEmptyDeck(options.deck, deckIssueReportForFile(resolved.deckPath()), json,
+                                 unreadableDeckMessage(options.deck, resolved.deckPath()));
         } else {
             return fail(unknownDeckMessage(options.deck), json);
         }
@@ -760,15 +760,15 @@ int run(const QStringList &arguments) {
             options.format != QLatin1String("markdown"))
             return fail(QObject::tr("--format must be text, html or markdown"), json);
         const QVector<Deck> previewDecks = DeckIO::loadAll(backend.decksDirectory());
-        const DeckIdResolver::Result resolved =
+        const DeckIdResolver::Outcome resolved =
             DeckIdResolver::resolve(previewDecks, backend.decksDirectory(), options.deck);
-        if (resolved.failureReason == DeckIdResolver::FailureReason::UnloadedDeckFile)
-            return failEmptyDeck(options.deck, deckIssueReportForFile(resolved.deckPath), json,
-                                 unreadableDeckMessage(options.deck, resolved.deckPath));
-        if (resolved.failureReason == DeckIdResolver::FailureReason::UnknownDeck)
+        if (resolved.fileScoped())
+            return failEmptyDeck(options.deck, deckIssueReportForFile(resolved.deckPath()), json,
+                                 unreadableDeckMessage(options.deck, resolved.deckPath()));
+        if (!resolved.resolved())
             return fail(unknownDeckMessage(options.deck), json);
         // A known Deck is scoped by its resolved id.
-        const QString previewDeck = *resolved.deckId;
+        const QString previewDeck = resolved.deckId();
         QVector<Card> cards = allCards(previewDecks, previewDeck);
         const bool deckHasNoCards = cards.isEmpty();
         if (!options.card.isEmpty()) {
@@ -781,8 +781,8 @@ int run(const QStringList &arguments) {
         if (cards.isEmpty()) {
             // A known Deck with no Cards gets the empty-Deck diagnostic; a
             // filtered miss on a Deck with Cards names the stale --card id.
-            if (deckHasNoCards && QFileInfo::exists(resolved.deckPath))
-                return failEmptyDeck(options.deck, deckIssueReportForFile(resolved.deckPath), json);
+            if (deckHasNoCards && QFileInfo::exists(resolved.deckPath()))
+                return failEmptyDeck(options.deck, deckIssueReportForFile(resolved.deckPath()), json);
             return fail(QObject::tr("No such card: %1").arg(options.card), json);
         }
 
@@ -829,22 +829,22 @@ int run(const QStringList &arguments) {
     // id. Empty input stays with the caller's all-Decks or Current-deck
     // fallback; the error text stays here while the resolver returns a reason.
     // A caller that defines a new Deck keeps its unresolved, raw name.
-    const auto failDeckResolution = [&](const QString &requested, const DeckIdResolver::Result &resolved) {
-        if (resolved.failureReason == DeckIdResolver::FailureReason::UnloadedDeckFile)
-            return fail(unreadableDeckMessage(requested, resolved.deckPath), json);
+    const auto failDeckResolution = [&](const QString &requested, const DeckIdResolver::Outcome &resolved) {
+        if (resolved.fileScoped())
+            return fail(unreadableDeckMessage(requested, resolved.deckPath()), json);
         return fail(unknownDeckMessage(requested), json);
     };
     const auto resolveDeckId = [&](const QString &requested, bool allowNewDeck = false) -> std::optional<QString> {
         if (requested.isEmpty())
             return QString();
-        const DeckIdResolver::Result resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), requested);
-        if (resolved.failureReason != DeckIdResolver::FailureReason::None) {
+        const DeckIdResolver::Outcome resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), requested);
+        if (!resolved.resolved()) {
             if (allowNewDeck)
                 return requested;
             failDeckResolution(requested, resolved);
             return std::nullopt;
         }
-        return resolved.deckId;
+        return resolved.deckId();
     };
 
     // Daily New numbers follow --deck, or the Current Deck when it is absent.
@@ -853,23 +853,23 @@ int run(const QStringList &arguments) {
     const auto dailyDeck = [&]() { return options.deck.isEmpty() ? backend.currentDeck() : options.deck; };
 
     if (options.command == "check") {
-        const DeckIdResolver::Result resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), options.deck);
+        const DeckIdResolver::Outcome resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), options.deck);
         QVector<Deck> checkedDecks;
         QString targetPath;
         QString targetDeck;
         if (options.deck.isEmpty()) {
             checkedDecks = decks;
-        } else if (resolved.deckId) {
-            targetDeck = *resolved.deckId;
-            targetPath = resolved.deckPath;
+        } else if (resolved.resolved()) {
+            targetDeck = resolved.deckId();
+            targetPath = resolved.deckPath();
             for (const Deck &deck : decks) {
                 if (deck.name == targetDeck)
                     checkedDecks << deck;
             }
-        } else if (resolved.failureReason == DeckIdResolver::FailureReason::UnloadedDeckFile) {
+        } else if (resolved.fileScoped()) {
             // A Deck file that load() skipped has no id; keep the old report
             // for that file rather than claiming the Deck is unknown.
-            targetPath = resolved.deckPath;
+            targetPath = resolved.deckPath();
             QString loadError;
             checkedDecks << DeckIO::load(targetPath, &loadError);
         } else {
@@ -878,7 +878,7 @@ int run(const QStringList &arguments) {
 
         // Counts follow the resolved id, or the raw request when no loaded
         // Deck exists, so they stay scoped to the Cards just checked.
-        const QString countDeck = resolved.deckId.value_or(options.deck);
+        const QString countDeck = resolved.resolved() ? resolved.deckId() : options.deck;
         const int total = allCards(checkedDecks, {}).size();
         const int due = backend.availableCount(countDeck);
         QJsonArray deckArray;
@@ -1062,14 +1062,14 @@ int run(const QStringList &arguments) {
     if (options.command == "use-deck") {
         if (options.path.isEmpty())
             return fail(QObject::tr("Name a Deck: omacards use-deck NAME."), json);
-        const DeckIdResolver::Result resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), options.path);
-        if (!resolved.deckId)
+        const DeckIdResolver::Outcome resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), options.path);
+        if (!resolved.resolved())
             return failDeckResolution(options.path, resolved);
-        backend.selectDeck(*resolved.deckId);
+        backend.selectDeck(resolved.deckId());
         QJsonObject object;
         object.insert("ok", true);
-        object.insert("deck", *resolved.deckId);
-        write(object, json, QObject::tr("Using deck %1").arg(*resolved.deckId));
+        object.insert("deck", resolved.deckId());
+        write(object, json, QObject::tr("Using deck %1").arg(resolved.deckId()));
         return 0;
     }
 
@@ -1180,9 +1180,9 @@ int run(const QStringList &arguments) {
         // stored path that decks --json reports. The resolver's file fallback
         // covers a Deck that load() skips after the write; only the written
         // Deck is linted.
-        const DeckIdResolver::Result written =
+        const DeckIdResolver::Outcome written =
             DeckIdResolver::resolve(backend.allDecks(), backend.decksDirectory(), *writeDeck);
-        const QString writtenPath = written.deckPath;
+        const QString writtenPath = written.deckPath();
         const DeckIssueReport report = deckIssueReportForFile(writtenPath);
 
         QJsonArray idArray;
@@ -1432,8 +1432,8 @@ int run(const QStringList &arguments) {
     if (options.command == "review") {
         // Keep the Card-miss error for a name that resolves to no Deck; a
         // known Deck file name still scopes the lookup by its written id.
-        const DeckIdResolver::Result resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), options.deck);
-        const QVector<Card> cards = allCards(decks, resolved.deckId.value_or(options.deck));
+        const DeckIdResolver::Outcome resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), options.deck);
+        const QVector<Card> cards = allCards(decks, resolved.resolved() ? resolved.deckId() : options.deck);
         const Card *target = nullptr;
         for (const Card &card : cards)
             if (card.id == options.card)
@@ -1472,12 +1472,11 @@ int run(const QStringList &arguments) {
     if (options.command == "cram") {
         // A Deck file name resolves to the same Card set as the written Deck
         // name. Failures name their cause instead of an empty Card set.
-        const DeckIdResolver::Result resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), options.deck);
-        if (resolved.failureReason == DeckIdResolver::FailureReason::UnloadedDeckFile)
-            return fail(unreadableDeckMessage(options.deck, resolved.deckPath), json);
-        if (resolved.failureReason == DeckIdResolver::FailureReason::UnknownDeck)
-            return fail(unknownDeckMessage(options.deck), json);
-        const QVector<Card> cards = allCards(decks, resolved.deckId.value_or(options.deck));
+        const DeckIdResolver::Outcome resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), options.deck);
+        // An unnamed Deck means every Deck, so only a named failure reports.
+        if (!options.deck.isEmpty() && !resolved.resolved())
+            return failDeckResolution(options.deck, resolved);
+        const QVector<Card> cards = allCards(decks, resolved.resolved() ? resolved.deckId() : options.deck);
         if (cards.isEmpty())
             return fail(emptyDeckMessage(options.deck), json);
         QVector<Card> ordered = cards;
