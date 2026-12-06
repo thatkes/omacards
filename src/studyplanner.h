@@ -36,6 +36,9 @@ public:
             return combined;
         }
         virtual int newCardsOnStudyDay(int dayStartHour, const QString &deckId = {}) const = 0;
+        // Optional so existing stubs keep compiling; the real Store supplies
+        // the Pause/Suspend flags.
+        virtual QHash<QString, CardFlag> cardFlags() const { return {}; }
         virtual QString lastError() const = 0;
     };
 
@@ -59,6 +62,10 @@ public:
     void updateNewAllowances(QString *storeError = nullptr);
 
     FsrsState stateFor(const Card &card) const;
+    // True when the learner paused the Card until a later Study day or
+    // suspended it. Availability, Cram and session-only New cards share this
+    // one test so they cannot disagree.
+    bool isCardExcluded(const Card &card) const;
     Availability availability(const QString &deckName = {}) const;
     int countDue(const QString &deckName = {}) const;
     int availableCount(const QString &deckName = {}) const;
@@ -97,6 +104,7 @@ private:
     struct StudySnapshot {
         QHash<QString, FsrsState> states;
         QHash<QString, QString> hashes;
+        QHash<QString, CardFlag> flags;
         // Content hashes are computed once at refresh(); cards are kept so an
         // edited Card with the same id still fails the stale-hash guard.
         QHash<QString, Card> hashedCards;
@@ -135,6 +143,7 @@ public:
     QHash<QString, FsrsState> states() const override;
     QHash<QString, QString> hashes() const override;
     QHash<QString, SchedulingRecord> schedulingRecords() const override;
+    QHash<QString, CardFlag> cardFlags() const override;
     int newCardsOnStudyDay(int dayStartHour, const QString &deckId = {}) const override;
     QString lastError() const override;
 

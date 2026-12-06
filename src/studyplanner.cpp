@@ -51,6 +51,7 @@ bool StudyPlanner::refresh(QString *storeError) {
         next.states.insert(it.key(), it.value().state);
         next.hashes.insert(it.key(), it.value().hash);
     }
+    next.flags = m_store.cardFlags();
     // One hash per Deck card per snapshot generation; stateFor() and the
     // availability scan reuse that decision instead of rehashing every card.
     for (const Deck &deck : decks()) {
@@ -83,6 +84,13 @@ void StudyPlanner::updateNewAllowances(QString *storeError) {
     m_snapshot.newAllowanceByDeck = newAllowancesFor(m_store, m_newCardAllowance, m_dayStartHour, decks());
     if (!m_store.lastError().isEmpty() && storeError)
         *storeError = m_store.lastError();
+}
+
+bool StudyPlanner::isCardExcluded(const Card &card) const {
+    if (!m_snapshotValid)
+        return false;
+    const CardFlag flag = m_snapshot.flags.value(card.id);
+    return flag.suspended || flag.pausedUntil > m_snapshot.now;
 }
 
 FsrsState StudyPlanner::stateFor(const Card &card) const {
@@ -136,6 +144,8 @@ StudyPlanner::Availability StudyPlanner::availability(const QString &deckName) c
         if (!deckName.isEmpty() && deck.name != deckName)
             continue;
         for (const Card &card : deck.cards) {
+            if (isCardExcluded(card))
+                continue;
             const FsrsState state = stateFor(card);
             // "Due" means the study day containing the FSRS time has started,
             // not that the exact millisecond has passed. The library uses the
@@ -211,7 +221,7 @@ int StudyPlanner::deckScheduled(int deckIndex) const {
         return 0;
     int scheduled = 0;
     for (const Card &card : allDecks.at(deckIndex).cards) {
-        if (stateFor(card).reps > 0)
+        if (!isCardExcluded(card) && stateFor(card).reps > 0)
             ++scheduled;
     }
     return scheduled;
@@ -327,6 +337,8 @@ QVariantMap StudyPlanner::forecast(const QString &deckName) const {
             if (!deckName.isEmpty() && deck.name != deckName)
                 continue;
             for (const Card &card : deck.cards) {
+                if (isCardExcluded(card))
+                    continue;
                 const FsrsState state = stateFor(card);
                 if (state.reps == 0) {
                     // New cards have no scheduled return; they belong only in
@@ -390,6 +402,10 @@ QHash<QString, QString> StorePlannerAdapter::hashes() const {
 
 QHash<QString, SchedulingRecord> StorePlannerAdapter::schedulingRecords() const {
     return m_store.schedulingRecords();
+}
+
+QHash<QString, CardFlag> StorePlannerAdapter::cardFlags() const {
+    return m_store.cardFlags();
 }
 
 int StorePlannerAdapter::newCardsOnStudyDay(int dayStartHour, const QString &deckId) const {

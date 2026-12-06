@@ -25,6 +25,7 @@ private slots:
     void apkgReadsModernNoteTypeMetadata();
     void apkgUsesZstdCollectionAndMedia();
     void apkgImportsWithoutMedia();
+    void apkgDropsEmptyImagesAndKeepsAlt();
     void apkgImportsMultipleMediaWithMixedNoteTypes();
     void apkgUsesOneUnzipForCollectionAndMedia();
     void apkgMediaFailureLeavesNoPartialFile();

@@ -27,5 +27,6 @@ private slots:
     void settingFallbackAndUpsert();
     void renameMovesCurrentAndLastStudiedSettings();
     void schedulingRecordFindsOnlyOneCard();
+    void cardFlagsRoundTripAndPrune();
     void ratingWriteRollsBackBothTablesOnFailure();
 };

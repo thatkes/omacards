@@ -99,5 +99,8 @@ private slots:
     void qmlStudyLibraryReturnKeepsSessionAndScroll();
     void qmlStudyBShortcutRespectsKeyboardOwners();
     void qmlStudyLibraryHomeButtonAndHelpRow();
+    void qmlStudyEmptyImagesShowAltOrNothing();
+    void qmlStudyCardActionsMenuIsKeyboardReachable();
+    void backendPausesSuspendsAndDeletesCards();
     void qmlScreenOrderAndRadiusHaveOneSource();
 };

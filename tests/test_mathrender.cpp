@@ -279,6 +279,11 @@ void TestMathRender::renderEscapesPlainTextAndRendersMath() {
                                  span + QStringLiteral("β</span> F");
     QCOMPARE(renderer.render(text), expectedHtml);
 
+    // Media tags are the one HTML primitive the study view needs. Escaping
+    // them made imported pictures appear as literal <img ...> text.
+    const QString image = QStringLiteral("<img alt=\"pic\" src=\"file:///tmp/pic.png\">");
+    QCOMPARE(renderer.render(image + QStringLiteral(" A < B")), image + QStringLiteral(" A &lt; B"));
+
     // renderPlain() neither escapes plain text nor turns newlines into <br>,
     // and maps each math segment through unicodeMath() instead of renderExpression().
     const QString expectedPlain = QStringLiteral("A < B & C\nD α E β F");

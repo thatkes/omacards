@@ -40,6 +40,7 @@ class Backend : public QObject {
     Q_PROPERTY(int sessionScheduledDue READ sessionScheduledDue NOTIFY dueCountChanged)
     Q_PROPERTY(int allScheduledDue READ allScheduledDue NOTIFY dueCountChanged)
     Q_PROPERTY(int deckScheduled READ deckScheduled NOTIFY decksChanged)
+    Q_PROPERTY(int deckSuspended READ deckSuspended NOTIFY decksChanged)
     Q_PROPERTY(int streak READ streak NOTIFY dueCountChanged)
     Q_PROPERTY(QVariantList deckList READ deckSummaries NOTIFY decksChanged)
     Q_PROPERTY(QVariantList deckSelector READ deckSelector NOTIFY decksChanged)
@@ -114,6 +115,7 @@ public:
     // Whole-Deck count of cards already in review (reps > 0), not due now and
     // not the search-filtered list.
     int deckScheduled() const { return m_planner.deckScheduled(m_deckRepo.deckIndex(m_currentDeck)); }
+    int deckSuspended() const;
     int streak() const { return m_store.summary(m_dayStartHour).streak; }
     int reviewed() const { return m_session.reviewed(); }
     int good() const { return m_session.good(); }
@@ -196,6 +198,11 @@ public slots:
                                     const QString &tags);
     Q_INVOKABLE void removeCurrentCard();
     Q_INVOKABLE void removeCard(const QString &cardId);
+    // Pause skips the Card for the rest of this Study day; Suspend keeps it
+    // out of Review and Cram until the Deck's suspended Cards are restored.
+    Q_INVOKABLE void pauseCurrentCard();
+    Q_INVOKABLE void suspendCurrentCard();
+    Q_INVOKABLE void unsuspendAllCards();
     Q_INVOKABLE void deleteDeck(const QString &name);
     Q_INVOKABLE void deleteCurrentDeck();
     Q_INVOKABLE bool updateCard(const QString &cardId, const QString &question, const QString &answer,

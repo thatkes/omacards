@@ -1213,6 +1213,16 @@ void TestBackend::qmlHomeFooterUsesCurrentDeckCardCount() {
     QVERIFY2(text.contains("Alpha"), qPrintable(text));
     QVERIFY2(text.contains("2 cards"), qPrintable(text));
     QVERIFY2(!text.contains("3 cards"), qPrintable(text));
+
+    // The bottom status line used to repeat the Current Deck with the
+    // collection total and the unexplained words "plain text".
+    QQuickItem *status = view.item(QStringLiteral("studyStatusLabel"));
+    QVERIFY(status);
+    const QString statusText = status->property("text").toString();
+    QVERIFY2(statusText.contains("Alpha"), qPrintable(statusText));
+    QVERIFY2(statusText.contains("2 cards"), qPrintable(statusText));
+    QVERIFY2(!statusText.contains("3 cards"), qPrintable(statusText));
+    QVERIFY2(!statusText.contains("plain text"), qPrintable(statusText));
 }
 
 void TestBackend::qmlLibraryHeaderShowsScheduledCount() {
@@ -1837,6 +1847,8 @@ void TestBackend::qmlStudyScrollFirstKeysAndRevealFallbacks() {
     QVERIFY(press(Qt::Key_Down, [&] { return fixture.backend.showingAnswer() && position() > 0.0; }));
     QVERIFY(fixture.backend.showingAnswer());
     QVERIFY(position() > 0.0);
+    // One keyboard scroll is a short reading step, not a half-screen jump.
+    QVERIFY2(position() < 40.0, qPrintable(QString::number(position())));
     const qreal afterDown = position();
     QVERIFY(press(Qt::Key_Up, [&] { return fixture.backend.showingAnswer() && position() < afterDown; }));
     QVERIFY(fixture.backend.showingAnswer());
@@ -1902,11 +1914,13 @@ void TestBackend::qmlStudyJKScrollOnlyWithoutOverflow() {
     auto noCues = [&] {
         QVERIFY(QTest::qWaitFor(
             [&] {
-                return verticalBar->property("size").toDouble() >= 0.99 && !topFade->property("visible").toBool() &&
-                       !bottomFade->property("visible").toBool() && !endHint->property("visible").toBool();
+                return verticalBar->property("size").toDouble() >= 0.99 && !verticalBar->isVisible() &&
+                       !topFade->property("visible").toBool() && !bottomFade->property("visible").toBool() &&
+                       !endHint->property("visible").toBool();
             },
             1000));
         QVERIFY(verticalBar->property("size").toDouble() >= 0.99);
+        QVERIFY(!verticalBar->isVisible());
         QVERIFY(!topFade->property("visible").toBool());
         QVERIFY(!bottomFade->property("visible").toBool());
         QVERIFY(!endHint->property("visible").toBool());
@@ -1967,7 +1981,7 @@ void TestBackend::qmlStudyScrollCuesFollowPosition() {
     auto *bottomFade = fixture.item(QStringLiteral("studyBottomFade"));
     auto *endHint = fixture.item(QStringLiteral("studyEndOfScrollHint"));
     QVERIFY(scroll && verticalBar && horizontalBar && topFade && bottomFade && endHint);
-    QCOMPARE(verticalBar->property("policy").toInt(), static_cast<int>(Qt::ScrollBarAsNeeded));
+    QCOMPARE(verticalBar->property("policy").toInt(), static_cast<int>(Qt::ScrollBarAlwaysOn));
     QCOMPARE(horizontalBar->property("policy").toInt(), static_cast<int>(Qt::ScrollBarAlwaysOff));
     QCOMPARE(endHint->property("text").toString(), QStringLiteral("At end — ↑/↓ flips card"));
 
@@ -1982,13 +1996,15 @@ void TestBackend::qmlStudyScrollCuesFollowPosition() {
                 return topFade->property("visible").toBool() == topFadeVisible &&
                        bottomFade->property("visible").toBool() == bottomFadeVisible &&
                        endHint->property("visible").toBool() == hintVisible &&
-                       (verticalBar->property("size").toDouble() < 0.99) == barHasOverflow;
+                       (verticalBar->property("size").toDouble() < 0.99) == barHasOverflow &&
+                       verticalBar->isVisible() == barHasOverflow;
             },
             1000));
         QCOMPARE(topFade->property("visible").toBool(), topFadeVisible);
         QCOMPARE(bottomFade->property("visible").toBool(), bottomFadeVisible);
         QCOMPARE(endHint->property("visible").toBool(), hintVisible);
         QCOMPARE(verticalBar->property("size").toDouble() < 0.99, barHasOverflow);
+        QCOMPARE(verticalBar->isVisible(), barHasOverflow);
     };
 
     expectCues(false, true, false, true); // the first question overflows at the top
@@ -2004,6 +2020,12 @@ void TestBackend::qmlStudyScrollCuesFollowPosition() {
 
     flickable->setProperty("contentY", maxPosition());
     expectCues(true, false, true, true); // the hint appears only at the bottom of revealed content
+    const QRectF hintRect = endHint->mapRectToScene(endHint->boundingRect());
+    const QRectF viewportRect = scroll->mapRectToScene(scroll->boundingRect());
+    QVERIFY2(hintRect.top() >= viewportRect.bottom() - 1.0,
+             qPrintable(QStringLiteral("hint overlaps the viewport: hint top %1, viewport bottom %2")
+                            .arg(hintRect.top())
+                            .arg(viewportRect.bottom())));
 
     QTest::keyClick(window, Qt::Key_Space);
     expectCues(false, true, false, true); // reveal resets scroll to the top of the question
@@ -5309,6 +5331,93 @@ void TestBackend::qmlStudyLibraryHomeButtonAndHelpRow() {
                                 QStringLiteral("Escape")}) {
         QVERIFY2(text.contains(part), qPrintable(QStringLiteral("missing '%1' in: %2").arg(part, text)));
     }
+}
+
+void TestBackend::qmlStudyEmptyImagesShowAltOrNothing() {
+    StudyViewFixture fixture;
+    QVERIFY(fixture.initialize());
+    QVERIFY(fixture.createDeck());
+    QVERIFY(fixture.createCard(QStringLiteral("<img alt=\"Diagram\" src=\"\"> then <img alt=\"\" src=\"\">"),
+                               QStringLiteral("A pictureless answer")));
+    fixture.selectDeck();
+
+    QVERIFY(fixture.loadWindow());
+    QVERIFY(fixture.enterStudy(QStringLiteral("review")));
+
+    auto *question = fixture.item(QStringLiteral("studyQuestionLabel"));
+    QVERIFY(question);
+    const QString text = question->property("text").toString();
+    QVERIFY2(!text.contains(QStringLiteral("<img")), qPrintable(text));
+    QVERIFY2(!text.contains(QStringLiteral("alt=")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("Diagram")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("then")), qPrintable(text));
+}
+
+void TestBackend::qmlStudyCardActionsMenuIsKeyboardReachable() {
+    StudyViewFixture fixture;
+    QVERIFY(fixture.initialize());
+    QVERIFY(fixture.createDeck());
+    QVERIFY(fixture.createCard("Question", "Answer"));
+    fixture.selectDeck();
+
+    QVERIFY(fixture.loadWindow());
+    auto *window = fixture.window();
+    QVERIFY(window);
+    QVERIFY(fixture.enterStudy(QStringLiteral("review")));
+    const QString cardId = fixture.backend.currentCardId();
+    QVERIFY(!cardId.isEmpty());
+
+    auto *button = fixture.item(QStringLiteral("studyCardMenuButton"));
+    QVERIFY(button);
+    QVERIFY(button->isEnabled());
+
+    QTest::keyClick(window, Qt::Key_M);
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("studyCardDialog"));
+    QVERIFY(dialog);
+    QVERIFY(QTest::qWaitFor([&]() { return dialog->property("opened").toBool(); }, 1000));
+    QVERIFY(fixture.item(QStringLiteral("studyPauseCardButton"))->isVisible());
+    QVERIFY(fixture.item(QStringLiteral("studySuspendCardButton"))->isVisible());
+    QVERIFY(fixture.item(QStringLiteral("studyDeleteCardButton"))->isVisible());
+
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(QTest::qWaitFor([&]() { return !dialog->property("opened").toBool(); }, 1000));
+    QCOMPARE(fixture.backend.currentCardId(), cardId);
+}
+
+void TestBackend::backendPausesSuspendsAndDeletesCards() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Actions", &error));
+    for (int i = 0; i < 3; ++i)
+        QVERIFY(backend.createCard("Actions", QString("Q%1").arg(i), "A", "basic", {}, &error));
+    backend.selectDeck("Actions");
+    QCOMPARE(backend.availableCount(), 3);
+
+    const QString paused = backend.currentCardId();
+    QVERIFY(!paused.isEmpty());
+    backend.pauseCurrentCard();
+    QCOMPARE(backend.availableCount(), 2);
+    QVERIFY(backend.currentCardId() != paused);
+    const CardFlag pauseFlag = backend.store().cardFlags().value(paused);
+    QVERIFY(pauseFlag.pausedUntil > QDateTime::currentMSecsSinceEpoch());
+
+    const QString suspended = backend.currentCardId();
+    backend.suspendCurrentCard();
+    QCOMPARE(backend.deckSuspended(), 1);
+    QCOMPARE(backend.availableCount(), 1);
+    QVERIFY(backend.currentCardId() != suspended);
+
+    backend.unsuspendAllCards();
+    QCOMPARE(backend.deckSuspended(), 0);
+    QCOMPARE(backend.availableCount(), 2); // the paused Card stays out for today
+
+    const QString deleted = backend.currentCardId();
+    QVERIFY(!deleted.isEmpty());
+    backend.removeCurrentCard();
+    QCOMPARE(backend.availableCount(), 1);
+    QCOMPARE(backend.cardList().size(), 2);
 }
 
 void TestBackend::qmlScreenOrderAndRadiusHaveOneSource() {

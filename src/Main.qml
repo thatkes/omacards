@@ -257,6 +257,27 @@ ApplicationWindow {
         return !!html && html.indexOf("<img") >= 0
     }
 
+    // An imported image with no media path used to survive as a literal
+    // <img alt="" src=""> string. Keep real images, fall back to alt text,
+    // and drop an image that carries neither.
+    function sanitizeStudyHtml(html) {
+        if (!html)
+            return ""
+        return html.replace(/<img\b[^>]*>/gi, function(tag) {
+            const src = /\bsrc\s*=\s*["']([^"']*)["']/i.exec(tag)
+            if (src && src[1].trim().length > 0)
+                return tag
+            const alt = /\balt\s*=\s*["']([^"']*)["']/i.exec(tag)
+            if (!alt || alt[1].length === 0)
+                return ""
+            return alt[1].replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        })
+    }
+
+    function studyHtml(html, maxWidth) {
+        return scaleImagesToWidth(sanitizeStudyHtml(html), maxWidth)
+    }
+
     // Rich text sets <img> sizes from width/height attributes. Bring wide
     // pictures down to the text column width without touching the text around
     // them or the renderer that produced them.
@@ -329,7 +350,7 @@ ApplicationWindow {
         if (!flick || !flashcardViewport.visible)
             return false
         const maxY = Math.max(0, flick.contentHeight - flick.height)
-        const target = Math.min(maxY, Math.max(0, flick.contentY + direction * 48))
+        const target = Math.min(maxY, Math.max(0, flick.contentY + direction * 32))
         if (Math.abs(target - flick.contentY) < 1)
             return false
         flick.contentY = target
@@ -900,13 +921,14 @@ ApplicationWindow {
                 // key while open. This guard must stay above undo/redo so a
                 // shortcut behind an owner cannot edit the Deck.
                 if (newDeckDialog.opened || newCardDialog.opened || importDialog.opened
-                        || editCardDialog.opened || deleteDeckDialog.opened) {
+                        || editCardDialog.opened || deleteDeckDialog.opened || studyCardDialog.opened) {
                     if (event.key === Qt.Key_Escape) {
                         newDeckDialog.close()
                         newCardDialog.close()
                         importDialog.close()
                         editCardDialog.close()
                         deleteDeckDialog.close()
+                        studyCardDialog.close()
                         keyHandler.forceActiveFocus()
                         event.accepted = true
                     }
@@ -1073,6 +1095,10 @@ ApplicationWindow {
                         break
                     case Qt.Key_C:
                         startStudy("cram")
+                        event.accepted = true
+                        break
+                    case Qt.Key_M:
+                        studyCardDialog.open()
                         event.accepted = true
                         break
                     case Qt.Key_BracketLeft:
@@ -1356,6 +1382,14 @@ ApplicationWindow {
                                     onClicked: win.startStudy("cram")
                                 }
                                 ActionButton {
+                                    objectName: "studyCardMenuButton"
+                                    compact: true
+                                    label: qsTr("Card")
+                                    hint: "M"
+                                    enabled: backend.hasCard
+                                    onClicked: studyCardDialog.open()
+                                }
+                                ActionButton {
                                     objectName: "studyHomeButton"
                                     compact: true
                                     label: qsTr("Home")
@@ -1406,7 +1440,11 @@ ApplicationWindow {
                                             ScrollBar.horizontal.objectName: "studyHorizontalScrollBar"
                                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                                             ScrollBar.vertical.objectName: "studyVerticalScrollBar"
-                                            ScrollBar.vertical.policy: ScrollBar.AsNeeded
+                                            // Keyboard scrolling never hovers the bar, so an
+                                            // AsNeeded bar stayed invisible and the card
+                                            // appeared to move on its own.
+                                            ScrollBar.vertical.policy: ScrollBar.AlwaysOn
+                                            ScrollBar.vertical.visible: flashcardViewport.contentOverflows
 
                                             readonly property bool contentOverflows: {
                                                 const flick = contentItem
@@ -1446,7 +1484,7 @@ ApplicationWindow {
                                                                                                      : Text.AlignHCenter
                                                         wrapMode: Text.Wrap
                                                         textFormat: Text.RichText
-                                                        text: win.scaleImagesToWidth(backend.question, parent.width)
+                                                        text: win.studyHtml(backend.question, parent.width)
                                                         color: win.text
                                                         font.pixelSize: 30
                                                         font.weight: Font.DemiBold
@@ -1470,7 +1508,7 @@ ApplicationWindow {
                                                                                                      : Text.AlignHCenter
                                                         wrapMode: Text.Wrap
                                                         textFormat: Text.RichText
-                                                        text: win.scaleImagesToWidth(backend.answer, parent.width)
+                                                        text: win.studyHtml(backend.answer, parent.width)
                                                         color: theme.accent
                                                         font.pixelSize: 24
                                                     }
@@ -1516,11 +1554,20 @@ ApplicationWindow {
                                             }
                                         }
 
+                                    }
+
+                                    // This sits in the layout margin below the viewport,
+                                    // not over the last lines of a long answer. The slot is
+                                    // always reserved so showing the hint cannot resize the
+                                    // card or shift the reader's place.
+                                    Item {
+                                        objectName: "studyEndOfScrollHintSlot"
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 16
+
                                         Label {
                                             objectName: "studyEndOfScrollHint"
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            anchors.bottom: parent.bottom
-                                            anchors.bottomMargin: 10
+                                            anchors.centerIn: parent
                                             text: qsTr("At end — ↑/↓ flips card")
                                             color: win.muted
                                             font.pixelSize: 12
@@ -1891,6 +1938,13 @@ ApplicationWindow {
                                                 label: qsTr("Import", "library action")
                                                 hint: "I"
                                                 onClicked: importDialog.open()
+                                            }
+                                            ActionButton {
+                                                objectName: "libraryUnsuspendButton"
+                                                compact: true
+                                                visible: backend.deckSuspended > 0
+                                                label: qsTr("Unsuspend %1").arg(backend.deckSuspended)
+                                                onClicked: backend.unsuspendAllCards()
                                             }
                                             ActionButton {
                                                 compact: true
@@ -2446,7 +2500,7 @@ ApplicationWindow {
                         text: win.screen === "study"
                               ? backend.status
                               : backend.currentDeck.length > 0
-                                  ? qsTr("%1 · %2 cards · plain text").arg(backend.currentDeck).arg(backend.totalCards)
+                                  ? qsTr("%1 · %2 cards").arg(backend.currentDeck).arg(win.currentDeckCards())
                                   : qsTr("No decks yet")
                         color: win.soft
                         font.pixelSize: 12
@@ -2591,6 +2645,7 @@ ApplicationWindow {
                                     objectName: "helpBrowseLibraryRow"
                                 },
                                 { keys: "J / K", action: qsTr("Scroll a long card, or move the library selection") },
+                                { keys: "M", action: qsTr("Open card actions in Study to pause, suspend or delete the current card") },
                                 { keys: "Enter", action: qsTr("Edit the selected card in the library") },
                                 { keys: "Del", action: qsTr("Delete the selected card in the library") },
                                 { keys: "/", action: qsTr("Focus library search") },
@@ -3085,6 +3140,97 @@ ApplicationWindow {
                 }
             }
         }
+    }
+
+    Dialog {
+        id: studyCardDialog
+        objectName: "studyCardDialog"
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(440, win.width - 40)
+        padding: 24
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle {
+            color: win.panel
+            radius: win.clampedRadius(12)
+            border.width: 1
+            border.color: win.border
+        }
+        onClosed: keyHandler.forceActiveFocus()
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 10
+
+            Label {
+                text: qsTr("Card actions")
+                color: win.text
+                font.pixelSize: 20
+                font.weight: Font.DemiBold
+            }
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Pause skips this card until the next study day. Suspend keeps it out of Review and Cram until you restore it. Delete removes it from the deck file; Ctrl+Z can undo.")
+                color: win.soft
+                font.pixelSize: 13
+            }
+
+            ActionButton {
+                id: studyPauseButton
+                objectName: "studyPauseCardButton"
+                Layout.fillWidth: true
+                label: qsTr("Pause until tomorrow")
+                onClicked: {
+                    backend.pauseCurrentCard()
+                    studyCardDialog.close()
+                }
+            }
+
+            ActionButton {
+                objectName: "studySuspendCardButton"
+                Layout.fillWidth: true
+                label: qsTr("Suspend card")
+                onClicked: {
+                    backend.suspendCurrentCard()
+                    studyCardDialog.close()
+                }
+            }
+
+            ActionButton {
+                objectName: "studyDeleteCardButton"
+                Layout.fillWidth: true
+                danger: true
+                label: qsTr("Delete card")
+                onClicked: {
+                    backend.removeCurrentCard()
+                    studyCardDialog.close()
+                }
+            }
+
+            ActionButton {
+                objectName: "studyUnsuspendAllButton"
+                Layout.fillWidth: true
+                visible: backend.deckSuspended > 0
+                label: qsTr("Unsuspend all in this deck (%1)").arg(backend.deckSuspended)
+                onClicked: {
+                    backend.unsuspendAllCards()
+                    studyCardDialog.close()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                ActionButton {
+                    label: qsTr("Cancel")
+                    onClicked: studyCardDialog.close()
+                }
+            }
+        }
+
+        onOpened: studyPauseButton.forceActiveFocus()
     }
 
     Dialog {

@@ -28,6 +28,23 @@ QString escapePlain(const QString &text) {
     return text.toHtmlEscaped().replace('\n', "<br>");
 }
 
+// Card text is RichText, and imported media arrives as <img> tags. Escape the
+// prose around them so TeX and HTML in a card stay inert, but pass the image
+// tags through: escaping them made the study view show the markup literally.
+QString escapeRichText(const QString &text) {
+    static const QRegularExpression imageTag(R"re(<img\b[^>]*>)re", QRegularExpression::CaseInsensitiveOption);
+    QString out;
+    int last = 0;
+    auto matches = imageTag.globalMatch(text);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        out += escapePlain(text.mid(last, match.capturedStart() - last));
+        out += match.captured();
+        last = match.capturedEnd();
+    }
+    return out + escapePlain(text.mid(last));
+}
+
 // bin/test sets this so a cold cache never starts Tectonic's bundle download;
 // the render then falls back to Unicode math instead of touching the network.
 bool mathCacheOnly() {
@@ -60,12 +77,12 @@ template <typename Replacement> QString mapMath(const QString &text, Replacement
     while (it.hasNext()) {
         const auto match = it.next();
         const QString prefix = text.mid(last, match.capturedStart() - last);
-        out += escape ? escapePlain(prefix) : prefix;
+        out += escape ? escapeRichText(prefix) : prefix;
         out += replacement(expressionAt(match));
         last = match.capturedEnd();
     }
     const QString tail = text.mid(last);
-    out += escape ? escapePlain(tail) : tail;
+    out += escape ? escapeRichText(tail) : tail;
     return out;
 }
 

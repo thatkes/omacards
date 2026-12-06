@@ -616,6 +616,30 @@ void TestStore::schedulingRecordFindsOnlyOneCard() {
     QCOMPARE(missing.state.reps, 0);
 }
 
+void TestStore::cardFlagsRoundTripAndPrune() {
+    QTemporaryDir dir;
+    Store store(dir.filePath("state.db"));
+    QString error;
+    QVERIFY(store.open(&error));
+
+    QVERIFY(store.setCardSuspended(QStringLiteral("kept"), true));
+    QVERIFY(store.setCardPausedUntil(QStringLiteral("gone"), 123456));
+    QHash<QString, CardFlag> flags = store.cardFlags();
+    QVERIFY(flags.value(QStringLiteral("kept")).suspended);
+    QCOMPARE(flags.value(QStringLiteral("gone")).pausedUntil, qint64(123456));
+
+    // Flags follow the same pruning as scheduling rows.
+    store.removeExcept({QStringLiteral("kept")});
+    QVERIFY(store.lastError().isEmpty());
+    flags = store.cardFlags();
+    QVERIFY(flags.contains(QStringLiteral("kept")));
+    QVERIFY(!flags.contains(QStringLiteral("gone")));
+
+    QVERIFY(store.setCardSuspended(QStringLiteral("kept"), false));
+    store.removeExcept({});
+    QVERIFY(store.cardFlags().isEmpty());
+}
+
 void TestStore::ratingWriteRollsBackBothTablesOnFailure() {
     QTemporaryDir dir;
     const QString path = dir.filePath("state.db");

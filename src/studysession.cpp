@@ -74,9 +74,16 @@ void StudySession::rebuildQueue(const QString &deckName, bool notifyStats) {
         m_planner.reviewIds(deckName, &dueIds, &newIds);
         m_progression.buildReview(dueIds, newIds, pending);
     } else if (deck && m_mode == StudyMode::Cram) {
+        // Pause and Suspend apply to Cram too; otherwise a paused Card would
+        // return on the next watcher rebuild and still lead the session.
+        QVector<Card> available;
+        for (const Card &card : deck->cards) {
+            if (!m_planner.isCardExcluded(card))
+                available << card;
+        }
         // The module only orders the Cards it is given; the injected policy
         // decides whether a rebuild shuffles them or keeps deck-file order.
-        m_progression.buildCram(m_cramOrder(deck->cards));
+        m_progression.buildCram(m_cramOrder(available));
     } else if (deck) {
         QStringList dueIds;
         QStringList newIds;
@@ -89,9 +96,9 @@ void StudySession::rebuildQueue(const QString &deckName, bool notifyStats) {
         QStringList restored;
         QStringList stillInDeck;
         for (const QString &id : m_sessionAddedIds) {
-            const bool present = std::any_of(deck->cards.cbegin(), deck->cards.cend(),
-                                             [&id](const Card &card) { return card.id == id; });
-            if (!present)
+            const auto card = std::find_if(deck->cards.cbegin(), deck->cards.cend(),
+                                           [&id](const Card &card) { return card.id == id; });
+            if (card == deck->cards.cend() || m_planner.isCardExcluded(*card))
                 continue;
             stillInDeck << id;
             if (!m_sessionRatedIds.contains(id) && !m_progression.contains(id))
@@ -193,7 +200,7 @@ bool StudySession::canAddAdditionalNew() const {
     for (const Card &card : deck->cards) {
         if (card.id == m_currentId || m_progression.contains(card.id) || m_sessionRatedIds.contains(card.id))
             continue;
-        if (m_planner.stateFor(card).reps == 0)
+        if (!m_planner.isCardExcluded(card) && m_planner.stateFor(card).reps == 0)
             return true;
     }
     return false;
@@ -228,7 +235,7 @@ bool StudySession::addAdditionalNew(int count) {
             continue;
         // A changed card whose current content has never been rated is New
         // again under the glossary definition, so stateFor() is the test.
-        if (m_planner.stateFor(card).reps == 0)
+        if (!m_planner.isCardExcluded(card) && m_planner.stateFor(card).reps == 0)
             added << card.id;
     }
     if (added.isEmpty())

@@ -72,6 +72,11 @@ bool Store::open(QString *error) {
         "deck_id TEXT NOT NULL DEFAULT '')",
         "CREATE TABLE IF NOT EXISTS settings ("
         "key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        // Pause and Suspend are content actions, not Scheduling state. Keeping
+        // them separate lets a New card carry a flag before its first Rating.
+        "CREATE TABLE IF NOT EXISTS card_flags ("
+        "id TEXT PRIMARY KEY, suspended INTEGER NOT NULL DEFAULT 0, "
+        "paused_until INTEGER NOT NULL DEFAULT 0)",
     };
     for (const QString &statement : statements) {
         if (!query.exec(statement)) {
@@ -199,6 +204,64 @@ QHash<QString, SchedulingRecord> Store::schedulingRecords() const {
     }
     m_schedulingQuery.finish();
     return result;
+}
+
+QHash<QString, CardFlag> Store::cardFlags() const {
+    QHash<QString, CardFlag> result;
+    if (!m_db.isOpen())
+        return result;
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT id, suspended, paused_until FROM card_flags"))) {
+        m_lastError = query.lastError().text();
+        return result;
+    }
+    while (query.next()) {
+        CardFlag flag;
+        flag.suspended = query.value(1).toInt() != 0;
+        flag.pausedUntil = query.value(2).toLongLong();
+        result.insert(query.value(0).toString(), flag);
+    }
+    return result;
+}
+
+bool Store::setCardSuspended(const QString &cardId, bool suspended) {
+    if (!m_db.isOpen()) {
+        m_lastError = QStringLiteral("State database is not open");
+        return false;
+    }
+    QSqlQuery query(m_db);
+    if (!query.prepare(QStringLiteral("INSERT INTO card_flags (id, suspended) VALUES (:id, :suspended) "
+                                      "ON CONFLICT(id) DO UPDATE SET suspended = excluded.suspended"))) {
+        m_lastError = query.lastError().text();
+        return false;
+    }
+    query.bindValue(QStringLiteral(":id"), cardId);
+    query.bindValue(QStringLiteral(":suspended"), suspended ? 1 : 0);
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool Store::setCardPausedUntil(const QString &cardId, qint64 untilMs) {
+    if (!m_db.isOpen()) {
+        m_lastError = QStringLiteral("State database is not open");
+        return false;
+    }
+    QSqlQuery query(m_db);
+    if (!query.prepare(QStringLiteral("INSERT INTO card_flags (id, paused_until) VALUES (:id, :paused_until) "
+                                      "ON CONFLICT(id) DO UPDATE SET paused_until = excluded.paused_until"))) {
+        m_lastError = query.lastError().text();
+        return false;
+    }
+    query.bindValue(QStringLiteral(":id"), cardId);
+    query.bindValue(QStringLiteral(":paused_until"), untilMs);
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return false;
+    }
+    return true;
 }
 
 SchedulingRecord Store::schedulingRecord(const QString &cardId) const {
@@ -329,6 +392,25 @@ void Store::removeExcept(const QSet<QString> &ids) {
     }
     if (!ok) {
         m_lastError = query.lastError().text();
+        m_db.rollback();
+        return;
+    }
+
+    // Flags follow the same lifecycle as scheduling rows. A card removed from
+    // the deck files must not keep a Suspend or Pause row behind.
+    QString flagSql = QStringLiteral("DELETE FROM card_flags");
+    if (!kept.isEmpty())
+        flagSql += QStringLiteral(" WHERE id NOT IN (%1)")
+                       .arg(QStringList(kept.size(), QStringLiteral("?")).join(QStringLiteral(",")));
+    QSqlQuery flagQuery(m_db);
+    bool flagsOk = flagQuery.prepare(flagSql);
+    if (flagsOk) {
+        for (int i = 0; i < kept.size(); ++i)
+            flagQuery.bindValue(i, kept.at(i));
+        flagsOk = flagQuery.exec();
+    }
+    if (!flagsOk) {
+        m_lastError = flagQuery.lastError().text();
         m_db.rollback();
         return;
     }

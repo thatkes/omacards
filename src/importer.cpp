@@ -120,6 +120,20 @@ QString decodeEntities(const QString &text) {
     return out;
 }
 
+// An empty src has no picture to show. Keep the alt text when there is one;
+// otherwise drop the tag instead of leaving literal markup in the study view.
+QString imageFallback(const QString &tag) {
+    static const QRegularExpression source(QStringLiteral("\\bsrc\\s*=\\s*[\"']([^\"']*)[\"']"),
+                                           QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression altPattern(QStringLiteral("\\balt\\s*=\\s*[\"']([^\"']*)[\"']"),
+                                               QRegularExpression::CaseInsensitiveOption);
+    const auto src = source.match(tag);
+    if (src.hasMatch() && !src.captured(1).trimmed().isEmpty())
+        return tag;
+    const auto altText = altPattern.match(tag);
+    return altText.hasMatch() ? altText.captured(1) : QString();
+}
+
 QString stripHtml(const QString &html) {
     QString text = html;
     text.replace(QRegularExpression(R"re(<br\s*/?>)re"), "\n");
@@ -136,8 +150,14 @@ QString stripHtml(const QString &html) {
     while (matches.hasNext()) {
         const auto match = matches.next();
         marked += text.mid(last, match.capturedStart() - last);
-        images << match.captured();
-        marked += QString("\x01%1\x02").arg(images.size() - 1);
+        const QString tag = match.captured();
+        const QString fallback = imageFallback(tag);
+        if (fallback == tag) {
+            images << tag;
+            marked += QString("\x01%1\x02").arg(images.size() - 1);
+        } else {
+            marked += fallback;
+        }
         last = match.capturedEnd();
     }
     marked += text.mid(last);

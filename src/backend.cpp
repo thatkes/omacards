@@ -300,6 +300,17 @@ QVariantList Backend::deckSummaries() const {
     return m_deckSummariesCache;
 }
 
+int Backend::deckSuspended() const {
+    const Deck *deck = m_deckRepo.deckByName(m_currentDeck);
+    if (!deck)
+        return 0;
+    const QHash<QString, CardFlag> flags = m_store.cardFlags();
+    int suspended = 0;
+    for (const Card &card : deck->cards)
+        suspended += flags.value(card.id).suspended ? 1 : 0;
+    return suspended;
+}
+
 QVariantList Backend::cardList() const {
     if (!m_cardListCacheValid) {
         m_cardListCache = m_planner.cardList(m_currentDeck, m_cardFilter, tr("new"), tr("due now"));
@@ -509,6 +520,55 @@ void Backend::removeCard(const QString &cardId) {
         m_session.reportError(error);
     else
         m_session.setStatus(tr("Card removed"));
+}
+
+void Backend::pauseCurrentCard() {
+    const QString cardId = m_session.currentCardId();
+    if (cardId.isEmpty())
+        return;
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDateTime nextDay(Config::studyDay(now.toMSecsSinceEpoch(), m_dayStartHour).addDays(1),
+                            QTime(m_dayStartHour, 0));
+    if (!m_store.setCardPausedUntil(cardId, nextDay.toMSecsSinceEpoch())) {
+        m_session.reportError(tr("Cannot pause card: %1").arg(m_store.lastError()));
+        return;
+    }
+    refresh();
+    m_session.setStatus(tr("Card paused until the next study day"));
+}
+
+void Backend::suspendCurrentCard() {
+    const QString cardId = m_session.currentCardId();
+    if (cardId.isEmpty())
+        return;
+    if (!m_store.setCardSuspended(cardId, true)) {
+        m_session.reportError(tr("Cannot suspend card: %1").arg(m_store.lastError()));
+        return;
+    }
+    refresh();
+    m_session.setStatus(tr("%1 suspended in %2").arg(deckSuspended()).arg(m_currentDeck));
+}
+
+void Backend::unsuspendAllCards() {
+    const Deck *deck = m_deckRepo.deckByName(m_currentDeck);
+    if (!deck)
+        return;
+    m_store.clearError();
+    const QHash<QString, CardFlag> flags = m_store.cardFlags();
+    int restored = 0;
+    for (const Card &card : deck->cards) {
+        if (!flags.value(card.id).suspended)
+            continue;
+        if (!m_store.setCardSuspended(card.id, false)) {
+            m_session.reportError(tr("Cannot restore suspended cards: %1").arg(m_store.lastError()));
+            return;
+        }
+        ++restored;
+    }
+    if (restored == 0)
+        return;
+    refresh();
+    m_session.setStatus(tr("Unsuspended %1 cards").arg(restored));
 }
 
 void Backend::deleteDeck(const QString &name) {

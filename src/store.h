@@ -23,6 +23,13 @@ struct SchedulingRecord {
     QString hash;
 };
 
+// Card actions that are not part of FSRS. Both live beside the scheduling
+// sidecar so a file edit cannot silently unsuspend a card.
+struct CardFlag {
+    bool suspended = false;
+    qint64 pausedUntil = 0;
+};
+
 // The SQLite sidecar. Deck files own card content; this database owns only
 // scheduling state, so deleting it never loses a card.
 class Store {
@@ -35,6 +42,9 @@ public:
     QHash<QString, QString> hashes() const;
     QHash<QString, SchedulingRecord> schedulingRecords() const;
     SchedulingRecord schedulingRecord(const QString &cardId) const;
+    QHash<QString, CardFlag> cardFlags() const;
+    bool setCardSuspended(const QString &cardId, bool suspended);
+    bool setCardPausedUntil(const QString &cardId, qint64 untilMs);
     void save(const QString &cardId, const QString &hash, const FsrsState &state);
     void recordRating(const QString &cardId, int rating, qint64 at, const FsrsState &state, int intervalDays,
                       bool wasNew = false, const QString &deckId = {});

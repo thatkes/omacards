@@ -582,6 +582,27 @@ void TestImporter::apkgImportsWithoutMedia() {
     QVERIFY(!QFile::exists(dir.filePath("decks/media")));
 }
 
+void TestImporter::apkgDropsEmptyImagesAndKeepsAlt() {
+    if (!hasTool(QStringLiteral("unzip")) || !hasTool(QStringLiteral("zip")))
+        QSKIP("zip and unzip are required for .apkg tests");
+
+    QTemporaryDir dir;
+    const QString package = dir.filePath("empty-image.apkg");
+    const QString sep(1, QChar(0x1f));
+    QVERIFY(createAnkiDatabase(
+        dir.filePath("collection.anki2"),
+        {{QStringLiteral("<img alt=\"Kept alt\" src=\"\"> and <img alt=\"\" src=\"\">") + sep + QStringLiteral("A"),
+          QStringLiteral("tag"), 1}}));
+    QVERIFY(zipPackage(package, dir.path(), {"collection.anki2"}));
+
+    DeckImport::Result result;
+    QString error;
+    QVERIFY2(DeckImport::apkg(package, "Empty", dir.filePath("decks"), &result, &error), qPrintable(error));
+    QCOMPARE(result.cards.size(), 1);
+    QCOMPARE(result.cards.first().question, QString("Kept alt and"));
+    QVERIFY(!result.cards.first().question.contains(QStringLiteral("<img")));
+}
+
 void TestImporter::apkgImportsMultipleMediaWithMixedNoteTypes() {
     if (!hasTool(QStringLiteral("unzip")) || !hasTool(QStringLiteral("zip")))
         QSKIP("zip and unzip are required for .apkg tests");
