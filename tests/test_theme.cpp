@@ -1,5 +1,8 @@
 #include <QtTest>
+#include <QColor>
 #include <QCoreApplication>
+#include <algorithm>
+#include <cmath>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -12,6 +15,25 @@
 #include "translator.h"
 
 using namespace TestSupport;
+
+namespace {
+double contrastChannel(double value) {
+    value /= 255.0;
+    return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+}
+
+double contrastLuminance(const QString &hex) {
+    const QColor color(hex);
+    return 0.2126 * contrastChannel(color.red()) + 0.7152 * contrastChannel(color.green()) +
+           0.0722 * contrastChannel(color.blue());
+}
+
+double contrastRatio(const QString &first, const QString &second) {
+    const double a = contrastLuminance(first);
+    const double b = contrastLuminance(second);
+    return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
+}
+} // namespace
 
 void TestTheme::themeFallsBack() {
     QTemporaryDir dir;
@@ -123,7 +145,7 @@ void TestTheme::themeReloadMapsPalette() {
         QCOMPARE(theme.background(), QString("#0e0e10"));
         QCOMPARE(theme.foreground(), QString("#c0caf5"));
         QCOMPARE(theme.soft(), QString("#a9b1d6"));
-        QCOMPARE(theme.muted(), QString("#565f89"));
+        QCOMPARE(theme.muted(), QString("#9aa5ce"));
         QCOMPARE(theme.panel(), QString("#13141c"));
         QCOMPARE(theme.raised(), QString("#1b1d28"));
         QCOMPARE(theme.border(), QString("#232636"));
@@ -139,7 +161,7 @@ void TestTheme::themeReloadMapsPalette() {
         QCOMPARE(theme.background(), QString("#ffffff"));
         QCOMPARE(theme.foreground(), QString("#100F0F"));
         QCOMPARE(theme.soft(), QString("#403E3C"));
-        QCOMPARE(theme.muted(), QString("#878580"));
+        QCOMPARE(theme.muted(), QString("#5f5b52"));
         QCOMPARE(theme.panel(), QString("#f5f5f5"));
         QCOMPARE(theme.raised(), QString("#e8e8e8"));
         QCOMPARE(theme.border(), QString("#c0c0c0"));
@@ -173,6 +195,27 @@ void TestTheme::themeReloadMapsPalette() {
         QCOMPARE(theme.red(), QString("#080808"));
         QCOMPARE(theme.yellow(), QString("#090909"));
         QCOMPARE(theme.green(), QString("#0a0a0a"));
+    }
+}
+
+void TestTheme::mutedTextMeetsContrastBar() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QDir(dir.path()).mkpath("theme");
+    const QString colors = dir.path() + "/theme/colors.toml";
+    for (const char *mode : {"dark", "light"}) {
+        QVERIFY(writeFile(colors, QString("mode = \"%1\"\n").arg(QString::fromLatin1(mode)).toUtf8()));
+        Theme theme(dir.path());
+        for (const QString &surface : {theme.panel(), theme.raised()}) {
+            const double ratio = contrastRatio(theme.muted(), surface);
+            if (ratio < 4.5) {
+                const QString detail = QStringLiteral("%1 muted on %2 is %3:1")
+                                           .arg(QString::fromLatin1(mode))
+                                           .arg(surface)
+                                           .arg(ratio, 0, 'f', 2);
+                QFAIL(qPrintable(detail));
+            }
+        }
     }
 }
 

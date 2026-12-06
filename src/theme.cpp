@@ -147,7 +147,7 @@ void Theme::reload() {
     const QString fallbackBackground = dark ? "#0e0e10" : "#ffffff";
     const QString fallbackForeground = dark ? "#c0caf5" : "#100F0F";
     const QString fallbackSoft = dark ? "#a9b1d6" : "#403E3C";
-    const QString fallbackMuted = dark ? "#565f89" : "#878580";
+    const QString fallbackMuted = dark ? "#9aa5ce" : "#5f5b52";
     const QString fallbackPanel = dark ? "#13141c" : "#f5f5f5";
     const QString fallbackRaised = dark ? "#1b1d28" : "#e8e8e8";
     const QString fallbackBorder = dark ? "#232636" : "#c0c0c0";

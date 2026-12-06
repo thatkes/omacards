@@ -4774,6 +4774,51 @@ void TestBackend::qmlLibrarySearchAndDeckSwitch() {
         [&] { return backend.currentDeck() == QStringLiteral("Beta") && !dialog->property("opened").toBool(); }, 1000));
 }
 
+void TestBackend::qmlNoticeAndUndoAffordances() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Feed", &error));
+    QVERIFY(backend.createCard("Feed", "first question", "A", "basic", {}, &error));
+    QVERIFY(backend.createCard("Feed", "second question", "B", "basic", {}, &error));
+    backend.selectDeck("Feed");
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    // An error notice wraps, stays inside the window, and can be dismissed.
+    QVERIFY(QMetaObject::invokeMethod(&backend, "deleteDeck", Q_ARG(QString, QStringLiteral("Missing"))));
+    QObject *notice = window->findChild<QObject *>(QStringLiteral("noticePopup"));
+    QQuickItem *label = view.item(QStringLiteral("noticeLabel"));
+    QQuickItem *dismiss = view.item(QStringLiteral("noticeDismiss"));
+    QVERIFY(notice && label && dismiss);
+    QVERIFY(QTest::qWaitFor([&] { return notice->property("visible").toBool(); }, 1000));
+    QVERIFY(label->property("wrapMode").toInt() != 0);
+    QVERIFY(notice->property("width").toDouble() <= window->width() - 48 + 1);
+    QVERIFY(dismiss->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(dismiss, "clicked"));
+    QVERIFY(QTest::qWaitFor([&] { return !notice->property("visible").toBool(); }, 1000));
+
+    // Deleting a card names the result and leaves a visible Undo action.
+    QVERIFY(QMetaObject::invokeMethod(view.window, "openLibrary"));
+    QVERIFY(waitForScreen(view, QStringLiteral("library")));
+    QQuickItem *undo = view.item(QStringLiteral("libraryUndoButton"));
+    QVERIFY(undo);
+    const int before = backend.cardList().size();
+    const QString cardId = backend.cardList().first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(!cardId.isEmpty());
+    backend.removeCard(cardId);
+    QCOMPARE(backend.cardList().size(), before - 1);
+    QCOMPARE(backend.status(), QStringLiteral("Card removed"));
+    QVERIFY(QTest::qWaitFor([&] { return undo->isVisible(); }, 1000));
+    QVERIFY(QMetaObject::invokeMethod(undo, "clicked"));
+    QVERIFY(QTest::qWaitFor([&] { return backend.cardList().size() == before; }, 1000));
+}
+
 void TestBackend::qmlUndoShortcutsRespectKeyboardOwners() {
     QTemporaryDir dir;
     Backend backend(dir.path(), dir.filePath("state.db"));

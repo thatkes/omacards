@@ -649,6 +649,7 @@ ApplicationWindow {
                 model: backend.deckSelector
                 spacing: 6
                 currentIndex: -1
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
                 function scrollToRow(name) {
                     const at = win.deckIndex(name)
@@ -1646,6 +1647,12 @@ ApplicationWindow {
                                     hint: "I"
                                     onClicked: importDialog.open()
                                 }
+                                LinkButton {
+                                    objectName: "libraryUndoButton"
+                                    visible: backend.canUndo
+                                    text: qsTr("Undo")
+                                    onClicked: backend.undo()
+                                }
                                 ActionButton {
                                     compact: true
                                     label: qsTr("Home")
@@ -2347,8 +2354,8 @@ ApplicationWindow {
                               : backend.currentDeck.length > 0
                                   ? qsTr("%1 · %2 cards · plain text").arg(backend.currentDeck).arg(backend.totalCards)
                                   : qsTr("No decks yet")
-                        color: win.muted
-                        font.pixelSize: 11
+                        color: win.soft
+                        font.pixelSize: 12
                         elide: Text.ElideRight
                         Layout.maximumWidth: 460
                     }
@@ -3182,8 +3189,9 @@ ApplicationWindow {
         id: noticePopup
         objectName: "noticePopup"
         parent: win.contentItem
-        x: (win.width - implicitWidth) / 2
+        x: (win.width - width) / 2
         y: win.height - implicitHeight - 24
+        width: Math.min(520, win.width - 48)
         visible: noticeTimer.running
         padding: 12
         background: Rectangle {
@@ -3192,17 +3200,29 @@ ApplicationWindow {
             border.width: 1
             border.color: win.withAlpha(theme.red, 0.6)
         }
-        Label {
-            objectName: "noticeLabel"
-            text: noticeMessage
-            color: win.text
-            font.pixelSize: 12
+        contentItem: RowLayout {
+            spacing: 12
+
+            Label {
+                objectName: "noticeLabel"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: noticeMessage
+                color: win.text
+                font.pixelSize: 13
+            }
+
+            LinkButton {
+                objectName: "noticeDismiss"
+                text: qsTr("Dismiss")
+                onClicked: noticeTimer.stop()
+            }
         }
     }
 
     Timer {
         id: noticeTimer
-        interval: 2600
+        interval: 6000
     }
 
     Connections {

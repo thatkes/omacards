@@ -62,7 +62,7 @@ private:
     QString m_background = "#0e0e10";
     QString m_foreground = "#c0caf5";
     QString m_soft = "#a9b1d6";
-    QString m_muted = "#565f89";
+    QString m_muted = "#9aa5ce";
     QString m_panel = "#13141c";
     QString m_raised = "#1b1d28";
     QString m_border = "#232636";

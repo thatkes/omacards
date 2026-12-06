@@ -13,6 +13,7 @@ private slots:
     void themeReadColorsAllKeys();
     void themeAccentForegroundLuminance();
     void themeReloadMapsPalette();
+    void mutedTextMeetsContrastBar();
     void themeReloadEmitsChangedOnceOnPaletteChange();
     void themeRadiusFromHyprctl();
     void themeRadiusIgnoresInvalidValues();
