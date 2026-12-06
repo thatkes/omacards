@@ -1583,6 +1583,10 @@ void TestBackend::qmlStudySelectorSwitchesDeckFreshViaVisibleRow() {
     QVERIFY(flickable);
     flickable->setProperty("contentY", 48.0);
     QVERIFY(QTest::qWaitFor([&]() { return qAbs(flickable->property("contentY").toReal() - 48.0) < 1.0; }, 1000));
+    // The viewport may settle slightly away from 48 (content height and font
+    // metrics differ across Qt builds); the invariant is that the inert keys
+    // below do not move it at all.
+    const qreal contentYBeforeKeys = flickable->property("contentY").toReal();
 
     // Brackets open the shared picker; opening never switches decks.
     QTest::keyClick(window, Qt::Key_BracketRight);
@@ -1603,7 +1607,7 @@ void TestBackend::qmlStudySelectorSwitchesDeckFreshViaVisibleRow() {
     QCOMPARE(fixture.backend.reviewed(), 1);
     QCOMPARE(fixture.backend.property("boxDistribution").toList(), QVariantList({1, 1, 0, 0, 0}));
     QVERIFY(fixture.backend.showingAnswer());
-    QCOMPARE(flickable->property("contentY").toReal(), qreal(48));
+    QVERIFY(qAbs(flickable->property("contentY").toReal() - contentYBeforeKeys) < 0.5);
     QCOMPARE(fixture.screenName(), QStringLiteral("study"));
     QVERIFY(!fixture.view->window->property("statsVisible").toBool());
     QVERIFY(!fixture.view->window->property("helpVisible").toBool());
