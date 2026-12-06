@@ -74,6 +74,25 @@ bool hasHelpFlag(const QStringList &arguments) {
     return arguments.contains(QStringLiteral("--help")) || arguments.contains(QStringLiteral("-h"));
 }
 
+// Frozen wrapper text lives beside the registry in src/cli-wrappers.txt and is
+// embedded as a Qt resource, so the implementation and the pinned assertions
+// read one source. Keys are `name=text`; `%1` is the Store error placeholder.
+QHash<QString, QString> readCliWrappers() {
+    QHash<QString, QString> wrappers;
+    QFile file(QStringLiteral(":/cli-wrappers.txt"));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return wrappers;
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
+            continue;
+        const int separator = line.indexOf(QLatin1Char('='));
+        if (separator > 0)
+            wrappers.insert(line.left(separator), line.mid(separator + 1));
+    }
+    return wrappers;
+}
+
 // The registry is a plain text file embedded as a Qt resource. Reading it (not
 // a compiled constant) lets tooling inspect the same command paths before the
 // app is built.
@@ -1454,9 +1473,10 @@ int run(const QStringList &arguments) {
         const RatingRecording::Result result =
             recording.record(*target, rating, backend.desiredRetention(), QDateTime::currentMSecsSinceEpoch());
         if (!result.ok) {
+            const QHash<QString, QString> wrappers = readCliWrappers();
             const QString message = result.failurePhase == RatingRecording::FailurePhase::SchedulingRead
-                                        ? QObject::tr("Cannot read scheduling state: %1")
-                                        : QObject::tr("Cannot record rating: %1");
+                                        ? wrappers.value(QStringLiteral("read_scheduling"))
+                                        : wrappers.value(QStringLiteral("record_rating"));
             return fail(message.arg(result.storeError), json);
         }
 

@@ -3,21 +3,26 @@ set -eu
 ROOT="$(CDPATH= cd -- "${1:-$(dirname -- "$0")/..}" && pwd)"
 cd "$ROOT"
 
-# The CLI formats the full wrapper; tests pin the prefix before the Store
-# error is appended. See docs/agents/wiki/subsystem-cli-contracts.md.
+# The frozen wrapper text lives in one resource that both the CLI and its tests
+# read, so a literal cannot survive in a comment or a pin after the wording
+# changes. See docs/agents/wiki/subsystem-cli-contracts.md.
 status=0
-check_literal() {
+require() {
     file=$1
-    literal=$2
-    if ! grep -Fq -- "$literal" "$file"; then
-        printf 'Missing frozen CLI literal in %s: %s\n' "$file" "$literal" >&2
+    needle=$2
+    if ! grep -Fq -- "$needle" "$file" 2>/dev/null; then
+        printf 'Missing %s in %s\n' "$needle" "$file" >&2
         status=1
     fi
 }
 
-check_literal src/cli.cpp 'Cannot read scheduling state: %1'
-check_literal src/cli.cpp 'Cannot record rating: %1'
-check_literal tests/test_cli.cpp 'Cannot read scheduling state: '
-check_literal tests/test_cli.cpp 'Cannot record rating: '
+require src/cli-wrappers.txt 'read_scheduling=Cannot read scheduling state: %1'
+require src/cli-wrappers.txt 'record_rating=Cannot record rating: %1'
+require src/cli.cpp ':/cli-wrappers.txt'
+require src/cli.cpp 'read_scheduling'
+require src/cli.cpp 'record_rating'
+require tests/test_cli.cpp ':/cli-wrappers.txt'
+require tests/test_cli.cpp 'read_scheduling'
+require tests/test_cli.cpp 'record_rating'
 
 exit "$status"

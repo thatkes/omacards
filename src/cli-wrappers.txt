@@ -1,0 +1,6 @@
+# Frozen CLI wrapper text. src/cli.cpp reads this resource and
+# tests/test_cli.cpp pins the same values, so neither can keep a stale literal
+# in a comment. One `name=text` per line; `%1` is the Store error.
+# bin/check-cli-contract verifies both consumers read this file.
+read_scheduling=Cannot read scheduling state: %1
+record_rating=Cannot record rating: %1

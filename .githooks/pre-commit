@@ -23,5 +23,11 @@ if [[ -n "$(git diff --cached --name-only --diff-filter=ACMR -- src/cli.cpp test
     mkdir -p "$tmp/src" "$tmp/tests"
     git show :src/cli.cpp > "$tmp/src/cli.cpp"
     git show :tests/test_cli.cpp > "$tmp/tests/test_cli.cpp"
+    # The wrapper text is the third input, staged or already committed.
+    if git cat-file -e :src/cli-wrappers.txt 2>/dev/null; then
+        git show :src/cli-wrappers.txt > "$tmp/src/cli-wrappers.txt"
+    else
+        cp src/cli-wrappers.txt "$tmp/src/cli-wrappers.txt"
+    fi
     ./bin/check-cli-contract "$tmp"
 fi
