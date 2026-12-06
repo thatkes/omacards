@@ -2980,11 +2980,12 @@ void TestBackend::qmlReviewActionAddsSessionOnlyNewCards() {
     // point missed the MouseArea. Both are reported below.
     QSignalSpy clickSpy(reviewButton, SIGNAL(clicked()));
     QVERIFY(clickSpy.isValid());
-    // A press and release in one flush can be dropped on the offscreen platform
-    // right after the header relaid out; give the press its own turn.
-    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, reviewClick);
-    QTest::qWait(20);
-    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, reviewClick);
+    // Even a separated press never reached the button; the first mouse press
+    // on an inactive window is spent activating it, and this screen was
+    // reached with keys. Ask for activation first, then click.
+    window->requestActivate();
+    QVERIFY2(QTest::qWaitForWindowActive(window), "window did not become active for the click");
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, reviewClick);
     QVERIFY2(waitForHasCard(fixture, true),
              qPrintable(QStringLiteral("Review click at %1,%2 window %3x%4 dpr %5 scene %6,%7 %8x%9 "
                                        "enabled %10 clicks %11 mode=%12 hasCard=%13 label=%14")
