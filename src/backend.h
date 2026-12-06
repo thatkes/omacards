@@ -177,17 +177,19 @@ public slots:
     Q_INVOKABLE void reviewWhenEmpty(int count);
     // Home's All-decks Review action. Leaves Current Deck alone.
     Q_INVOKABLE void startAllDue();
-    Q_INVOKABLE void newDeck(const QString &name);
+    // Dialog actions return true when the write was accepted, so QML can keep
+    // the dialog open with its input intact when the backend rejects it.
+    Q_INVOKABLE bool newDeck(const QString &name);
     Q_INVOKABLE void addCard(const QString &question, const QString &answer);
-    Q_INVOKABLE void addCardDetails(const QString &question, const QString &answer, const QString &type,
+    Q_INVOKABLE bool addCardDetails(const QString &question, const QString &answer, const QString &type,
                                     const QString &tags);
     Q_INVOKABLE void removeCurrentCard();
     Q_INVOKABLE void removeCard(const QString &cardId);
     Q_INVOKABLE void deleteDeck(const QString &name);
     Q_INVOKABLE void deleteCurrentDeck();
-    Q_INVOKABLE void updateCard(const QString &cardId, const QString &question, const QString &answer,
+    Q_INVOKABLE bool updateCard(const QString &cardId, const QString &question, const QString &answer,
                                 const QString &type, const QString &tags);
-    Q_INVOKABLE void importFrom(const QString &path, const QString &deckName = {});
+    Q_INVOKABLE bool importFrom(const QString &path, const QString &deckName = {});
     Q_INVOKABLE void setCardFilter(const QString &filter);
     Q_INVOKABLE void setNewCardAllowance(int count);
     Q_INVOKABLE void setDesiredRetention(double retention);

@@ -2483,6 +2483,8 @@ ApplicationWindow {
     // ------------------------------------------------------------ dialogs
     Dialog {
         id: newDeckDialog
+        objectName: "newDeckDialog"
+        property string errorText: ""
         modal: true
         anchors.centerIn: parent
         width: Math.min(420, win.width - 40)
@@ -2494,8 +2496,30 @@ ApplicationWindow {
             border.width: 1
             border.color: win.border
         }
-        onOpened: deckNameField.forceActiveFocus()
+        function submit() {
+            const name = deckNameField.text.trim()
+            if (name.length === 0) {
+                errorText = qsTr("Enter a deck name.")
+                return
+            }
+            errorText = ""
+            if (!backend.newDeck(name))
+                return
+            deckNameField.text = ""
+            close()
+        }
+        onOpened: {
+            errorText = ""
+            deckNameField.forceActiveFocus()
+        }
         onClosed: keyHandler.forceActiveFocus()
+        Connections {
+            target: backend
+            function onErrorOccurred(message) {
+                if (newDeckDialog.opened)
+                    newDeckDialog.errorText = message
+            }
+        }
 
         ColumnLayout {
             anchors.fill: parent
@@ -2510,15 +2534,20 @@ ApplicationWindow {
 
             InputField {
                 id: deckNameField
+                objectName: "newDeckNameField"
                 Layout.fillWidth: true
                 placeholderText: qsTr("Deck name")
-                onAccepted: {
-                    if (text.trim().length > 0) {
-                        backend.newDeck(text.trim())
-                        text = ""
-                    }
-                    newDeckDialog.close()
-                }
+                onAccepted: newDeckDialog.submit()
+            }
+
+            Label {
+                objectName: "newDeckError"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: newDeckDialog.errorText.length > 0
+                text: newDeckDialog.errorText
+                color: theme.red
+                font.pixelSize: 12
             }
 
             RowLayout {
@@ -2529,15 +2558,10 @@ ApplicationWindow {
                     onClicked: newDeckDialog.close()
                 }
                 ActionButton {
+                    objectName: "newDeckCreateButton"
                     primary: true
                     label: qsTr("Create")
-                    onClicked: {
-                        if (deckNameField.text.trim().length > 0) {
-                            backend.newDeck(deckNameField.text.trim())
-                            deckNameField.text = ""
-                        }
-                        newDeckDialog.close()
-                    }
+                    onClicked: newDeckDialog.submit()
                 }
             }
         }
@@ -2546,6 +2570,7 @@ ApplicationWindow {
     Dialog {
         id: newCardDialog
         objectName: "newCardDialog"
+        property string errorText: ""
         modal: true
         anchors.centerIn: parent
         width: Math.min(580, win.width - 40)
@@ -2557,8 +2582,33 @@ ApplicationWindow {
             border.width: 1
             border.color: win.border
         }
-        onOpened: newQuestion.forceActiveFocus()
+        function submit() {
+            if (backend.currentDeck.length === 0) {
+                errorText = qsTr("Create a deck first.")
+                return
+            }
+            errorText = ""
+            if (!backend.addCardDetails(newQuestion.text, newAnswer.text,
+                                        newType.currentIndex === 1 ? "cloze" : "basic", newTags.text))
+                return
+            newQuestion.text = ""
+            newAnswer.text = ""
+            newTags.text = ""
+            newType.currentIndex = 0
+            close()
+        }
+        onOpened: {
+            errorText = ""
+            newQuestion.forceActiveFocus()
+        }
         onClosed: keyHandler.forceActiveFocus()
+        Connections {
+            target: backend
+            function onErrorOccurred(message) {
+                if (newCardDialog.opened)
+                    newCardDialog.errorText = message
+            }
+        }
 
         ColumnLayout {
             anchors.fill: parent
@@ -2573,6 +2623,7 @@ ApplicationWindow {
 
             TextBox {
                 id: newQuestion
+                objectName: "newCardQuestion"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 84
                 placeholderText: qsTr("Question (LaTeX with \\( ... \\))")
@@ -2580,6 +2631,7 @@ ApplicationWindow {
 
             TextBox {
                 id: newAnswer
+                objectName: "newCardAnswer"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 84
                 placeholderText: qsTr("Answer (cloze cards: write the sentence in the question)")
@@ -2598,12 +2650,34 @@ ApplicationWindow {
                 }
             }
 
-            Label {
+            RowLayout {
                 Layout.fillWidth: true
                 visible: backend.currentDeck.length === 0
-                text: qsTr("Create a deck first with D.")
-                color: theme.yellow
-                font.pixelSize: 11
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("No deck selected.")
+                    color: theme.yellow
+                    font.pixelSize: 11
+                }
+                ActionButton {
+                    objectName: "newCardCreateDeckButton"
+                    compact: true
+                    label: qsTr("Create deck")
+                    onClicked: {
+                        newCardDialog.close()
+                        newDeckDialog.open()
+                    }
+                }
+            }
+
+            Label {
+                objectName: "newCardError"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: newCardDialog.errorText.length > 0
+                text: newCardDialog.errorText
+                color: theme.red
+                font.pixelSize: 12
             }
 
             RowLayout {
@@ -2614,17 +2688,10 @@ ApplicationWindow {
                     onClicked: newCardDialog.close()
                 }
                 ActionButton {
+                    objectName: "newCardAddButton"
                     primary: true
                     label: qsTr("Add card")
-                    onClicked: {
-                        backend.addCardDetails(newQuestion.text, newAnswer.text,
-                                               newType.currentIndex === 1 ? "cloze" : "basic", newTags.text)
-                        newQuestion.text = ""
-                        newAnswer.text = ""
-                        newTags.text = ""
-                        newType.currentIndex = 0
-                        newCardDialog.close()
-                    }
+                    onClicked: newCardDialog.submit()
                 }
             }
         }
@@ -2633,6 +2700,7 @@ ApplicationWindow {
     Dialog {
         id: editCardDialog
         objectName: "editCardDialog"
+        property string errorText: ""
         modal: true
         anchors.centerIn: parent
         width: Math.min(580, win.width - 40)
@@ -2644,7 +2712,25 @@ ApplicationWindow {
             border.width: 1
             border.color: win.border
         }
+        function submit() {
+            errorText = ""
+            if (!backend.updateCard(win.editCardId, editQuestion.text, editAnswer.text,
+                                    editType.currentIndex === 1 ? "cloze" : "basic", editTags.text))
+                return
+            close()
+        }
+        onOpened: {
+            errorText = ""
+            editQuestion.forceActiveFocus()
+        }
         onClosed: keyHandler.forceActiveFocus()
+        Connections {
+            target: backend
+            function onErrorOccurred(message) {
+                if (editCardDialog.opened)
+                    editCardDialog.errorText = message
+            }
+        }
 
         ColumnLayout {
             anchors.fill: parent
@@ -2659,12 +2745,14 @@ ApplicationWindow {
 
             TextBox {
                 id: editQuestion
+                objectName: "editCardQuestion"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 84
             }
 
             TextBox {
                 id: editAnswer
+                objectName: "editCardAnswer"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 84
             }
@@ -2682,6 +2770,16 @@ ApplicationWindow {
                 }
             }
 
+            Label {
+                objectName: "editCardError"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: editCardDialog.errorText.length > 0
+                text: editCardDialog.errorText
+                color: theme.red
+                font.pixelSize: 12
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
@@ -2690,13 +2788,10 @@ ApplicationWindow {
                     onClicked: editCardDialog.close()
                 }
                 ActionButton {
+                    objectName: "editCardSaveButton"
                     primary: true
                     label: qsTr("Save")
-                    onClicked: {
-                        backend.updateCard(win.editCardId, editQuestion.text, editAnswer.text,
-                                           editType.currentIndex === 1 ? "cloze" : "basic", editTags.text)
-                        editCardDialog.close()
-                    }
+                    onClicked: editCardDialog.submit()
                 }
             }
         }
@@ -2758,6 +2853,8 @@ ApplicationWindow {
 
     Dialog {
         id: importDialog
+        objectName: "importDialog"
+        property string errorText: ""
         modal: true
         anchors.centerIn: parent
         width: Math.min(540, win.width - 40)
@@ -2769,8 +2866,30 @@ ApplicationWindow {
             border.width: 1
             border.color: win.border
         }
-        onOpened: importPathField.forceActiveFocus()
+        function submit() {
+            const path = importPathField.text.trim()
+            if (path.length === 0) {
+                errorText = qsTr("Choose a file to import.")
+                return
+            }
+            errorText = ""
+            if (!backend.importFrom(path, backend.currentDeck))
+                return
+            importPathField.text = ""
+            close()
+        }
+        onOpened: {
+            errorText = ""
+            importPathField.forceActiveFocus()
+        }
         onClosed: keyHandler.forceActiveFocus()
+        Connections {
+            target: backend
+            function onErrorOccurred(message) {
+                if (importDialog.opened)
+                    importDialog.errorText = message
+            }
+        }
 
         ColumnLayout {
             anchors.fill: parent
@@ -2793,14 +2912,20 @@ ApplicationWindow {
 
             InputField {
                 id: importPathField
+                objectName: "importPathField"
                 Layout.fillWidth: true
                 placeholderText: qsTr("Path to .apkg, .csv or .tsv")
-                onAccepted: {
-                    if (text.trim().length > 0)
-                        backend.importFrom(text.trim(), backend.currentDeck)
-                    text = ""
-                    importDialog.close()
-                }
+                onAccepted: importDialog.submit()
+            }
+
+            Label {
+                objectName: "importError"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: importDialog.errorText.length > 0
+                text: importDialog.errorText
+                color: theme.red
+                font.pixelSize: 12
             }
 
             RowLayout {
@@ -2811,14 +2936,10 @@ ApplicationWindow {
                     onClicked: importDialog.close()
                 }
                 ActionButton {
+                    objectName: "importSubmitButton"
                     primary: true
                     label: qsTr("Import")
-                    onClicked: {
-                        if (importPathField.text.trim().length > 0)
-                            backend.importFrom(importPathField.text.trim(), backend.currentDeck)
-                        importPathField.text = ""
-                        importDialog.close()
-                    }
+                    onClicked: importDialog.submit()
                 }
             }
         }
