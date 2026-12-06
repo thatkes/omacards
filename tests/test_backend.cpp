@@ -2975,11 +2975,26 @@ void TestBackend::qmlReviewActionAddsSessionOnlyNewCards() {
                             .arg(reviewClick.y())
                             .arg(window->contentItem()->width())
                             .arg(window->contentItem()->height())));
+    // The QML button emits clicked(); a delivered click that never changes the
+    // session means the handler wiring broke, while a silent spy means the
+    // point missed the MouseArea. Both are reported below.
+    QSignalSpy clickSpy(reviewButton, SIGNAL(clicked()));
+    QVERIFY(clickSpy.isValid());
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, reviewClick);
     QVERIFY2(waitForHasCard(fixture, true),
-             qPrintable(QStringLiteral("Review click at %1,%2 left mode=%3 hasCard=%4 label=%5")
+             qPrintable(QStringLiteral("Review click at %1,%2 window %3x%4 dpr %5 scene %6,%7 %8x%9 "
+                                       "enabled %10 clicks %11 mode=%12 hasCard=%13 label=%14")
                             .arg(reviewClick.x())
                             .arg(reviewClick.y())
+                            .arg(window->width())
+                            .arg(window->height())
+                            .arg(window->devicePixelRatio())
+                            .arg(reviewButton->mapRectToScene(reviewButton->boundingRect()).x())
+                            .arg(reviewButton->mapRectToScene(reviewButton->boundingRect()).y())
+                            .arg(reviewButton->width())
+                            .arg(reviewButton->height())
+                            .arg(reviewButton->isEnabled())
+                            .arg(clickSpy.count())
                             .arg(fixture.backend.mode())
                             .arg(fixture.backend.hasCard())
                             .arg(reviewButtonLabel(fixture))));
