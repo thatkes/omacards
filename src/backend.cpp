@@ -385,10 +385,13 @@ void Backend::showNext() {
     m_session.showNext();
 }
 
-void Backend::newDeck(const QString &name) {
+bool Backend::newDeck(const QString &name) {
     QString error;
-    if (!createDeck(name, &error))
+    if (!createDeck(name, &error)) {
         m_session.reportError(error);
+        return false;
+    }
+    return true;
 }
 
 bool Backend::createDeck(const QString &name, QString *error, const QString &description) {
@@ -471,21 +474,25 @@ void Backend::addCard(const QString &question, const QString &answer) {
         m_session.setStatus(tr("Card added"));
 }
 
-void Backend::addCardDetails(const QString &question, const QString &answer, const QString &type, const QString &tags) {
+bool Backend::addCardDetails(const QString &question, const QString &answer, const QString &type, const QString &tags) {
     QString error;
-    if (!createCard(m_currentDeck, question, answer, type, tags, &error))
+    if (!createCard(m_currentDeck, question, answer, type, tags, &error)) {
         m_session.reportError(error);
-    else
-        m_session.setStatus(tr("Card added"));
+        return false;
+    }
+    m_session.setStatus(tr("Card added"));
+    return true;
 }
 
-void Backend::updateCard(const QString &cardId, const QString &question, const QString &answer, const QString &type,
+bool Backend::updateCard(const QString &cardId, const QString &question, const QString &answer, const QString &type,
                          const QString &tags) {
     QString error;
-    if (!modifyCard(m_currentDeck, cardId, question, answer, type, tags, &error))
+    if (!modifyCard(m_currentDeck, cardId, question, answer, type, tags, &error)) {
         m_session.reportError(error);
-    else
-        m_session.setStatus(tr("Card updated"));
+        return false;
+    }
+    m_session.setStatus(tr("Card updated"));
+    return true;
 }
 
 void Backend::removeCurrentCard() {
@@ -517,12 +524,14 @@ void Backend::deleteCurrentDeck() {
     deleteDeck(m_currentDeck);
 }
 
-void Backend::importFrom(const QString &path, const QString &deckName) {
+bool Backend::importFrom(const QString &path, const QString &deckName) {
     QString error;
-    if (!importFile(path, deckName.isEmpty() ? m_currentDeck : deckName, &error))
+    if (!importFile(path, deckName.isEmpty() ? m_currentDeck : deckName, &error)) {
         m_session.reportError(error);
-    else
-        m_session.setStatus(tr("Imported %1").arg(QFileInfo(path).fileName()));
+        return false;
+    }
+    m_session.setStatus(tr("Imported %1").arg(QFileInfo(path).fileName()));
+    return true;
 }
 
 bool Backend::importCsv(const QString &path, const QString &deckName, QString *error) {

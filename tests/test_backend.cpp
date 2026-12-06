@@ -4422,6 +4422,98 @@ void TestBackend::qmlNoticeKeepsErrorSignalMessage() {
     QCOMPARE(label->property("text").toString(), message);
 }
 
+void TestBackend::qmlDialogsKeepInputOnRejectedSubmit() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Test", &error));
+    QVERIFY(backend.createCard("Test", "Existing?", "Answer", "basic", {}, &error));
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    const auto openDialog = [&](const QString &name) {
+        QObject *dialog = window->findChild<QObject *>(name);
+        if (dialog)
+            QMetaObject::invokeMethod(dialog, "open");
+        return dialog;
+    };
+
+    // New card: a rejected Basic card without an answer keeps the dialog and
+    // its question, and shows the backend message in the dialog.
+    QObject *cardDialog = openDialog(QStringLiteral("newCardDialog"));
+    QVERIFY(cardDialog);
+    QVERIFY(QTest::qWaitFor([&] { return cardDialog->property("opened").toBool(); }, 1000));
+    auto *question = cardDialog->findChild<QQuickItem *>(QStringLiteral("newCardQuestion"));
+    auto *answer = cardDialog->findChild<QQuickItem *>(QStringLiteral("newCardAnswer"));
+    auto *add = cardDialog->findChild<QQuickItem *>(QStringLiteral("newCardAddButton"));
+    auto *cardError = cardDialog->findChild<QQuickItem *>(QStringLiteral("newCardError"));
+    QVERIFY(question && answer && add && cardError);
+    question->setProperty("text", QStringLiteral("Kept?"));
+    answer->setProperty("text", QString());
+    QVERIFY(QMetaObject::invokeMethod(add, "clicked"));
+    QVERIFY(QTest::qWaitFor([&] { return cardError->property("visible").toBool(); }, 1000));
+    QVERIFY(cardDialog->property("opened").toBool());
+    QCOMPARE(question->property("text").toString(), QStringLiteral("Kept?"));
+    QVERIFY(!cardError->property("text").toString().isEmpty());
+    QMetaObject::invokeMethod(cardDialog, "close");
+
+    // New deck: an empty name is rejected in place instead of closing.
+    QObject *deckDialog = openDialog(QStringLiteral("newDeckDialog"));
+    QVERIFY(deckDialog);
+    QVERIFY(QTest::qWaitFor([&] { return deckDialog->property("opened").toBool(); }, 1000));
+    auto *create = deckDialog->findChild<QQuickItem *>(QStringLiteral("newDeckCreateButton"));
+    auto *deckError = deckDialog->findChild<QQuickItem *>(QStringLiteral("newDeckError"));
+    QVERIFY(create && deckError);
+    QVERIFY(QMetaObject::invokeMethod(create, "clicked"));
+    QVERIFY(QTest::qWaitFor([&] { return deckError->property("visible").toBool(); }, 1000));
+    QVERIFY(deckDialog->property("opened").toBool());
+    QVERIFY(!deckError->property("text").toString().isEmpty());
+    QMetaObject::invokeMethod(deckDialog, "close");
+
+    // Import: a missing file keeps both the dialog and the chosen path.
+    QObject *import = openDialog(QStringLiteral("importDialog"));
+    QVERIFY(import);
+    QVERIFY(QTest::qWaitFor([&] { return import->property("opened").toBool(); }, 1000));
+    auto *path = import->findChild<QQuickItem *>(QStringLiteral("importPathField"));
+    auto *submit = import->findChild<QQuickItem *>(QStringLiteral("importSubmitButton"));
+    auto *importError = import->findChild<QQuickItem *>(QStringLiteral("importError"));
+    QVERIFY(path && submit && importError);
+    const QString missing = dir.filePath(QStringLiteral("missing.csv"));
+    path->setProperty("text", missing);
+    QVERIFY(QMetaObject::invokeMethod(submit, "clicked"));
+    QVERIFY(QTest::qWaitFor([&] { return importError->property("visible").toBool(); }, 1000));
+    QVERIFY(import->property("opened").toBool());
+    QCOMPARE(path->property("text").toString(), missing);
+    QMetaObject::invokeMethod(import, "close");
+
+    // Edit: an external delete makes Save fail; the edited text survives.
+    QVariantMap card;
+    card.insert(QStringLiteral("id"), backend.allDecks().first().cards.first().id);
+    card.insert(QStringLiteral("question"), QStringLiteral("Kept question?"));
+    card.insert(QStringLiteral("answer"), QStringLiteral("Kept answer"));
+    card.insert(QStringLiteral("type"), QStringLiteral("basic"));
+    card.insert(QStringLiteral("tags"), QString());
+    QVERIFY(QMetaObject::invokeMethod(view.window, "openEditor", Q_ARG(QVariant, card)));
+    QObject *edit = window->findChild<QObject *>(QStringLiteral("editCardDialog"));
+    QVERIFY(edit);
+    QVERIFY(QTest::qWaitFor([&] { return edit->property("opened").toBool(); }, 1000));
+    auto *editQuestion = edit->findChild<QQuickItem *>(QStringLiteral("editCardQuestion"));
+    auto *save = edit->findChild<QQuickItem *>(QStringLiteral("editCardSaveButton"));
+    auto *editError = edit->findChild<QQuickItem *>(QStringLiteral("editCardError"));
+    QVERIFY(editQuestion && save && editError);
+    editQuestion->setProperty("text", QStringLiteral("Kept question?"));
+    QVERIFY(backend.deleteCard("Test", card.value(QStringLiteral("id")).toString(), &error));
+    QVERIFY(QMetaObject::invokeMethod(save, "clicked"));
+    QVERIFY(QTest::qWaitFor([&] { return editError->property("visible").toBool(); }, 1000));
+    QVERIFY(edit->property("opened").toBool());
+    QCOMPARE(editQuestion->property("text").toString(), QStringLiteral("Kept question?"));
+}
+
 void TestBackend::qmlUndoShortcutsRespectKeyboardOwners() {
     QTemporaryDir dir;
     Backend backend(dir.path(), dir.filePath("state.db"));

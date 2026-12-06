@@ -84,6 +84,7 @@ private slots:
     void qmlSettingsBoundsFollowConfig();
     void qmlLibrarySelectionClampsAfterExternalRefresh();
     void qmlNoticeKeepsErrorSignalMessage();
+    void qmlDialogsKeepInputOnRejectedSubmit();
     void qmlUndoShortcutsRespectKeyboardOwners();
     void qmlStudyBSelectsCurrentCardInCurrentDeck();
     void qmlStudyBClearsHidingFilterOnlyWhenNeeded();
