@@ -109,7 +109,7 @@ if [ "$timing" -eq 1 ]; then
     test_build_start=$(now_ms)
 fi
 qmake6 "$ROOT/tests/omacards_tests.pro"
-make -j"$(nproc)"
+make -j"$("$ROOT/bin/build-jobs")"
 if [ "$timing" -eq 1 ]; then
     record_phase test-binary-build "$test_build_start" "$(now_ms)"
 fi
@@ -181,12 +181,17 @@ group_labels=
 group_starts=
 group_specs=
 
-# The XDG cache stays on the warmed parent value: an offscreen CLI with a fresh
-# cache tries to download a tectonic bundle and stalls for a minute. Every suite
-# that writes SVGs points its renderer at a QTemporaryDir, and the one fixed path
-# under QDir::tempPath() is isolated by the group-private TMPDIR below. State,
-# decks, the installed skill and temp files each get their own group root.
-shared_cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+# A per-run cold cache: no inherited TeX bundle and no inherited math cache, so
+# a machine-state dependency cannot hide a download. OMACARDS_MATH_CACHE_ONLY
+# keeps Tectonic on --only-cached, so a cold run falls back to Unicode instead
+# of starting a bundle download; the fake-toolchain tests opt out of the gate.
+# Every suite that writes SVGs points its
+# renderer at a QTemporaryDir, and the one fixed path under QDir::tempPath() is
+# isolated by the group-private TMPDIR below. State, decks, the installed skill
+# and temp files each get their own group root.
+shared_cache="$ROOT/build/test-cache"
+rm -rf "$shared_cache"
+mkdir -p "$shared_cache"
 
 run_group() {
     log=$1
@@ -195,6 +200,7 @@ run_group() {
     mkdir "$envdir" "$envdir/home" "$envdir/data" "$envdir/decks" "$envdir/tmp"
     HOME="$envdir/home" \
     XDG_CACHE_HOME="$shared_cache" \
+    OMACARDS_MATH_CACHE_ONLY=1 \
     XDG_DATA_HOME="$envdir/data" \
     XDG_CONFIG_HOME="$envdir/config" \
     TMPDIR="$envdir/tmp" \

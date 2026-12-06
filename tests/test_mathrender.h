@@ -9,6 +9,7 @@ private slots:
     void mathFallsBackToUnicode();
     void tectonicRendererWritesExpectedTexPreamble();
     void tectonicRendererUsesSupportedFlags();
+    void cacheOnlyEnvironmentSkipsTheDownloadPass();
     void cachedSvgKeepsNeutralInkAndThemesDataUri();
     void svgScaleUsesCachedMasterSize();
     void renderEscapesPlainTextAndRendersMath();

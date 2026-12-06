@@ -30,6 +30,7 @@ cd "$ROOT"
 ./tests/test_check_doc_paths.sh
 ./tests/test_wave_ready.sh
 ./tests/test_check_cli_contract.sh
+./tests/test_build_jobs.sh
 ./bin/check-lint-coverage
 ./tests/test_check_lint_coverage.sh
 ./tests/test_corelink_deps.sh
