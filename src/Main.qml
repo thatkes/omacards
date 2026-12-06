@@ -3248,7 +3248,7 @@ ApplicationWindow {
                 objectName: "importFormatHelp"
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: qsTr("Import .apkg, .csv, .tsv or .txt. CSV/TSV rows are question, answer, then optional comma-separated tags, in UTF-8; rows without a question or answer are skipped. .apkg needs the unzip command.")
+                text: qsTr("Import .apkg, .csv, .tsv or .txt. CSV/TSV rows are question, answer, then optional comma-separated tags, in UTF-8; rows without a question or answer are skipped. .apkg needs the unzip command, and zstd for modern packages.")
                 color: win.muted
                 font.pixelSize: 12
             }

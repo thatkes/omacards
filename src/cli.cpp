@@ -6,6 +6,7 @@
 #include "backend.h"
 #include "config.h"
 #include "deck.h"
+#include "importer.h"
 #include "deckidresolver.h"
 #include "deckrepository.h"
 #include "domain.h"
@@ -1518,12 +1519,23 @@ int run(const QStringList &arguments) {
             write(object, json, QObject::tr("Imported %1 cards from %2").arg(drafts.size()).arg(options.path));
             return 0;
         }
-        if (!backend.importFile(options.path, options.deck, &error))
+        DeckImport::Result report;
+        if (!backend.importFile(options.path, options.deck, &error, &report))
             return fail(error, json);
         QJsonObject object;
         object.insert("ok", true);
         object.insert("file", options.path);
-        write(object, json, QObject::tr("Imported %1").arg(options.path));
+        object.insert("deck", report.deckName);
+        object.insert("cards", report.cards.size());
+        object.insert("skipped", report.skipped);
+        QJsonArray problems;
+        for (const QString &problem : report.problems)
+            problems << problem;
+        object.insert("problems", problems);
+        write(object, json,
+              report.skipped > 0
+                  ? QObject::tr("Imported %1 cards, skipped %2").arg(report.cards.size()).arg(report.skipped)
+                  : QObject::tr("Imported %1 cards").arg(report.cards.size()));
         return 0;
     }
 

@@ -8,6 +8,7 @@ class TestDeck : public QObject {
 private slots:
     void deckParsesAndSerializes();
     void multilineFieldsRoundTrip();
+    void separatorLineInsideFieldRoundTrips();
     void clozeCardsHideAndReveal();
     void deckCardIdIsStableAndIgnoresType();
     void deckContentHashPinsHashBytes();

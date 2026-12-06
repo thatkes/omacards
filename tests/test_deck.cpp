@@ -109,6 +109,33 @@ void TestDeck::multilineFieldsRoundTrip() {
     QCOMPARE(loaded.cards.at(1).answer, windows.answer);
 }
 
+void TestDeck::separatorLineInsideFieldRoundTrips() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("Separator.txt");
+    Deck deck;
+    deck.name = QStringLiteral("Separator");
+    deck.path = path;
+    Card card;
+    card.deck = deck.name;
+    card.question = QStringLiteral("First\n---\nSecond");
+    card.answer = QStringLiteral("Answer\n---\nMore");
+    card.type = Domain::parseCardType(QStringLiteral("basic"));
+    deck.cards << card;
+
+    QByteArray bytes;
+    QString error;
+    QVERIFY2(DeckIO::save(deck, &bytes, &error), qPrintable(error));
+    QVERIFY(QString::fromUtf8(bytes).contains(QStringLiteral("  ---")));
+    const Deck loaded = DeckIO::load(path, &error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(loaded.cards.size(), 1);
+    QCOMPARE(loaded.cards.first().question, card.question);
+    QCOMPARE(loaded.cards.first().answer, card.answer);
+    const auto issues = DeckIO::lintBytes(path, bytes);
+    for (const DeckIssue &issue : issues)
+        QVERIFY2(issue.severity != QStringLiteral("error"), qPrintable(issue.message));
+}
+
 void TestDeck::clozeCardsHideAndReveal() {
     Card card;
     card.type = Domain::parseCardType("cloze");

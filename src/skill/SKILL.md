@@ -19,9 +19,11 @@ and is regenerated if a card's content changes.
 - Deck names and card text are the source of truth. Keep questions short.
 - Deck files are plain text: loaders and linter accept `.txt` and `.deck`, while
   new writes use `.txt`. All JSON fields are additive.
-- `.apkg` imports need the external `unzip` command, keep Anki cloze types and
-  tags but drop cloze hints, and put media in `media/<safe-name>/` beside the
-  deck files (`safe-name` is `DeckIO::safeFileName(deckName)`).
+- `.apkg` imports need the external `unzip` command, plus `zstd` for modern
+  packages; they keep Anki cloze types and tags but drop cloze hints and
+  `[sound:...]` markers, use the note type's templates to choose question and
+  answer fields, and put media in `media/<safe-name>/` beside the deck files
+  (`safe-name` is `DeckIO::safeFileName(deckName)`).
 
 ## Finding the CLI
 

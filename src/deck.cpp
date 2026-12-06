@@ -134,7 +134,9 @@ static Deck parse(const QString &path, const QByteArray &bytes, QString *error) 
     bool inHeader = true;
     for (int i = 0; i < lines.size(); ++i) {
         const QString raw = lines.at(i);
-        if (raw.trimmed() == QLatin1String("---")) {
+        // Only an unindented --- separates Cards. A continuation line whose
+        // text is --- starts with two spaces and belongs to the field above.
+        if (raw == QLatin1String("---")) {
             if (!block.isEmpty()) {
                 parseBlock(block, startLine);
                 block.clear();
@@ -213,11 +215,11 @@ QVector<DeckIssue> lintBytes(const QString &path, const QByteArray &bytes) {
         if (trimmed.startsWith(QLatin1String("Q: ")))
             questionLines[trimmed].append(i + 1);
         if (!inBlock) {
-            if (trimmed == QLatin1String("---"))
+            if (raw == QLatin1String("---"))
                 inBlock = true;
             continue;
         }
-        if (trimmed == QLatin1String("---")) {
+        if (raw == QLatin1String("---")) {
             currentKey.clear();
             continue;
         }

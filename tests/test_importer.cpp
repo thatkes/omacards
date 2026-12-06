@@ -1,6 +1,9 @@
 #include <QtTest>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -23,7 +26,8 @@ struct AnkiNote {
     int model = 1;
 };
 
-bool createAnkiDatabase(const QString &database, const QVector<AnkiNote> &notes) {
+bool createAnkiDatabase(const QString &database, const QVector<AnkiNote> &notes,
+                        const QByteArray &models = QByteArray()) {
     const QString connection = QStringLiteral("omacards-importer-fixture");
     QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", connection);
     db.setDatabaseName(database);
@@ -38,6 +42,14 @@ bool createAnkiDatabase(const QString &database, const QVector<AnkiNote> &notes)
         ok = query.exec("CREATE TABLE models (id INTEGER, type INTEGER)") &&
              query.exec("INSERT INTO models VALUES (1, 0), (2, 1)") &&
              query.exec("CREATE TABLE notes (flds TEXT, mid INTEGER, tags TEXT)");
+        if (ok && !models.isEmpty()) {
+            ok = query.exec("CREATE TABLE col (models TEXT)") &&
+                 query.prepare("INSERT INTO col (models) VALUES (:models)");
+            if (ok) {
+                query.bindValue(":models", QString::fromUtf8(models));
+                ok = query.exec();
+            }
+        }
         for (const AnkiNote &note : notes) {
             if (!ok)
                 break;
@@ -54,6 +66,29 @@ bool createAnkiDatabase(const QString &database, const QVector<AnkiNote> &notes)
     db = QSqlDatabase();
     QSqlDatabase::removeDatabase(connection);
     return ok;
+}
+
+bool zstdCompress(const QString &input, const QString &output) {
+    QProcess zstd;
+    zstd.start(QStringLiteral("zstd"),
+               {QStringLiteral("-q"), QStringLiteral("-f"), QStringLiteral("-o"), output, input});
+    return zstd.waitForFinished(30000) && zstd.exitCode() == 0;
+}
+
+void appendVarint(QByteArray &out, quint64 value) {
+    while (value >= 0x80) {
+        out.append(char((value & 0x7f) | 0x80));
+        value >>= 7;
+    }
+    out.append(char(value));
+}
+
+QByteArray protobufString(int field, const QByteArray &value) {
+    QByteArray out;
+    appendVarint(out, quint64(field << 3 | 2));
+    appendVarint(out, quint64(value.size()));
+    out += value;
+    return out;
 }
 
 bool zipPackage(const QString &package, const QString &workingDir, const QStringList &entries) {
@@ -396,6 +431,134 @@ void TestImporter::apkgImportsHtmlClozeAndMedia() {
     QVERIFY2(DeckImport::apkg(package, {}, decks, &fallback, &error), qPrintable(error));
     QCOMPARE(fallback.deckName, QString("sample"));
     QCOMPARE(fallback.cards.size(), 3);
+}
+
+void TestImporter::apkgMapsFieldsFromNoteTypeTemplates() {
+    if (!hasTool(QStringLiteral("unzip")) || !hasTool(QStringLiteral("zip")))
+        QSKIP("zip and unzip are required for .apkg tests");
+
+    QTemporaryDir dir;
+    const QString package = dir.filePath("mapped.apkg");
+    const QString sep(1, QChar(0x1f));
+    QJsonObject model;
+    model.insert(QStringLiteral("type"), 0);
+    QJsonArray fields;
+    for (const QString &name : {QStringLiteral("Word"), QStringLiteral("Meaning"), QStringLiteral("Extra")}) {
+        QJsonObject field;
+        field.insert(QStringLiteral("name"), name);
+        fields.append(field);
+    }
+    QJsonObject firstTemplate;
+    firstTemplate.insert(QStringLiteral("qfmt"), QStringLiteral("{{Word}}"));
+    firstTemplate.insert(QStringLiteral("afmt"), QStringLiteral("{{Meaning}}<hr>{{Extra}}"));
+    QJsonArray templates{firstTemplate};
+    model.insert(QStringLiteral("flds"), fields);
+    model.insert(QStringLiteral("tmpls"), templates);
+    QJsonObject models;
+    models.insert(QStringLiteral("7"), model);
+
+    QVERIFY(
+        createAnkiDatabase(dir.filePath("collection.anki2"),
+                           {{QStringLiteral("私") + sep + QStringLiteral("I (polite)") + sep + QStringLiteral("note"),
+                             QStringLiteral("tag"), 7}},
+                           QJsonDocument(models).toJson(QJsonDocument::Compact)));
+    QVERIFY(zipPackage(package, dir.path(), {"collection.anki2"}));
+
+    DeckImport::Result result;
+    QString error;
+    QVERIFY2(DeckImport::apkg(package, "Mapped", dir.filePath("decks"), &result, &error), qPrintable(error));
+    QCOMPARE(result.cards.size(), 1);
+    QCOMPARE(result.cards.first().question, QString("私"));
+    QCOMPARE(result.cards.first().answer, QString("I (polite)\nnote"));
+    QCOMPARE(result.cards.first().tags, QStringList{QStringLiteral("tag")});
+}
+
+void TestImporter::apkgReadsModernNoteTypeMetadata() {
+    if (!hasTool(QStringLiteral("unzip")) || !hasTool(QStringLiteral("zip")))
+        QSKIP("zip and unzip are required for .apkg tests");
+
+    QTemporaryDir dir;
+    const QString database = dir.filePath("collection.anki2");
+    const QString connection = QStringLiteral("omacards-modern-fixture");
+    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+    db.setDatabaseName(database);
+    QVERIFY(db.open());
+    {
+        QSqlQuery query(db);
+        QVERIFY(query.exec(QStringLiteral("CREATE TABLE col (models TEXT)")));
+        QVERIFY(query.exec(QStringLiteral("INSERT INTO col VALUES ('{}')")));
+        // The fixture omits COLLATE unicase because it is created before the
+        // importer registers that collation; the real sample covers that part.
+        QVERIFY(query.exec(QStringLiteral("CREATE TABLE notetypes (id INTEGER PRIMARY KEY, name TEXT)")));
+        QVERIFY(query.exec(QStringLiteral("CREATE TABLE fields (ntid INTEGER, ord INTEGER, name TEXT)")));
+        QVERIFY(
+            query.exec(QStringLiteral("CREATE TABLE templates (ntid INTEGER, ord INTEGER, name TEXT, config BLOB)")));
+        QVERIFY(query.exec(QStringLiteral("CREATE TABLE notes (flds TEXT, mid INTEGER, tags TEXT)")));
+        QVERIFY(query.exec(QStringLiteral("INSERT INTO notetypes VALUES (42, 'Modern')")));
+        QVERIFY(query.exec(QStringLiteral("INSERT INTO fields VALUES (42, 0, 'Front'), (42, 1, 'Back'), "
+                                          "(42, 2, 'Extra')")));
+        QByteArray config = protobufString(1, QByteArrayLiteral("{{Front}}"));
+        config += protobufString(2, QByteArrayLiteral("{{Back}}<hr>{{Extra}}"));
+        QVERIFY(query.prepare(QStringLiteral("INSERT INTO templates VALUES (42, 0, 'Card 1', :config)")));
+        query.bindValue(QStringLiteral(":config"), config);
+        QVERIFY(query.exec());
+        QVERIFY(query.prepare(QStringLiteral("INSERT INTO notes VALUES (:flds, 42, 'modern')")));
+        query.bindValue(QStringLiteral(":flds"), QStringLiteral("Front text") + QChar(0x1f) +
+                                                     QStringLiteral("Back text") + QChar(0x1f) +
+                                                     QStringLiteral("Extra text"));
+        QVERIFY(query.exec());
+    }
+    db.close();
+    db = QSqlDatabase();
+    QSqlDatabase::removeDatabase(connection);
+
+    const QString package = dir.filePath("modern.apkg");
+    QVERIFY(zipPackage(package, dir.path(), {"collection.anki2"}));
+    DeckImport::Result result;
+    QString error;
+    QVERIFY2(DeckImport::apkg(package, "Modern", dir.filePath("decks"), &result, &error), qPrintable(error));
+    QCOMPARE(result.cards.size(), 1);
+    QCOMPARE(result.cards.first().question, QString("Front text"));
+    QCOMPARE(result.cards.first().answer, QString("Back text\nExtra text"));
+    QCOMPARE(result.cards.first().tags, QStringList{QStringLiteral("modern")});
+}
+
+void TestImporter::apkgUsesZstdCollectionAndMedia() {
+    if (!hasTool(QStringLiteral("unzip")) || !hasTool(QStringLiteral("zip")) || !hasTool(QStringLiteral("zstd")))
+        QSKIP("zip, unzip and zstd are required for this .apkg test");
+
+    QTemporaryDir dir;
+    const QString sep(1, QChar(0x1f));
+    const QString real = dir.filePath("real.db");
+    QVERIFY(createAnkiDatabase(real, {{QStringLiteral("Real <img src=\"pic.png\">") + sep + QStringLiteral("Answer"),
+                                       QStringLiteral("tag"), 1}}));
+    QVERIFY(createAnkiDatabase(dir.filePath("collection.anki2"),
+                               {{QStringLiteral("Placeholder") + sep + QStringLiteral("Wrong"), QString(), 1}}));
+    QVERIFY(zstdCompress(real, dir.filePath("collection.anki21b")));
+    QVERIFY(QFile::remove(real));
+
+    // A modern manifest is a zstd-compressed protobuf: repeated field 1
+    // entries, each carrying the filename in subfield 1, in archive order.
+    QByteArray entry = protobufString(1, QByteArrayLiteral("pic.png"));
+    QByteArray manifest = protobufString(1, entry);
+    QVERIFY(writeFile(dir.filePath("media.raw"), manifest));
+    QVERIFY(zstdCompress(dir.filePath("media.raw"), dir.filePath("media")));
+    QVERIFY(writeFile(dir.filePath("0.raw"), "png-bytes"));
+    QVERIFY(zstdCompress(dir.filePath("0.raw"), dir.filePath("0")));
+
+    const QString package = dir.filePath("modern.apkg");
+    QVERIFY(zipPackage(package, dir.path(), {"collection.anki2", "collection.anki21b", "media", "0"}));
+    const QString decks = dir.filePath("decks");
+    DeckImport::Result result;
+    QString error;
+    QVERIFY2(DeckImport::apkg(package, "Zstd", decks, &result, &error), qPrintable(error));
+    QCOMPARE(result.cards.size(), 1);
+    QCOMPARE(result.cards.first().question,
+             QString("Real <img src=\"%1\">").arg(QUrl::fromLocalFile(decks + "/media/Zstd/pic.png").toString()));
+    QCOMPARE(result.cards.first().answer, QString("Answer"));
+    QFile picture(decks + "/media/Zstd/pic.png");
+    QVERIFY(picture.open(QIODevice::ReadOnly));
+    QCOMPARE(picture.readAll(), QByteArray("png-bytes"));
 }
 
 void TestImporter::apkgImportsWithoutMedia() {

@@ -21,6 +21,9 @@ private slots:
     void apkgRejectsInvalidArchive();
     void apkgReportsMissingUnzip();
     void apkgImportsHtmlClozeAndMedia();
+    void apkgMapsFieldsFromNoteTypeTemplates();
+    void apkgReadsModernNoteTypeMetadata();
+    void apkgUsesZstdCollectionAndMedia();
     void apkgImportsWithoutMedia();
     void apkgImportsMultipleMediaWithMixedNoteTypes();
     void apkgUsesOneUnzipForCollectionAndMedia();
