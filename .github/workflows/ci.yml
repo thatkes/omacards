@@ -51,15 +51,42 @@ jobs:
       - name: Install Qt 6
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-format qt6-base-dev qt6-declarative-dev qt6-tools-dev libqt6svg6
+          sudo apt-get install -y ccache clang-format qt6-base-dev qt6-declarative-dev qt6-tools-dev libqt6svg6
+
+      # Compiler cache keyed on the project files, so a source-only change still
+      # hits the objects qmake's generated Makefiles did not invalidate.
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/ccache
+          key: ccache-${{ runner.os }}-${{ hashFiles('**/*.pro', '**/*.pri') }}
+          restore-keys: |
+            ccache-${{ runner.os }}-
+
+      # ccache in masquerade mode: the compiler names resolve to ccache, which
+      # forwards to the real g++/gcc. qmake stays untouched.
+      - name: Enable ccache
+        run: |
+          mkdir -p "$HOME/.ccache-shims"
+          for tool in g++ gcc cc c++; do
+            ln -sf "$(command -v ccache)" "$HOME/.ccache-shims/$tool"
+          done
+          echo "$HOME/.ccache-shims" >> "$GITHUB_PATH"
+        env:
+          CCACHE_DIR: /home/runner/.cache/ccache
 
       - name: Lint
         run: ./bin/lint
 
       - name: Build
-        run: ./bin/build
+        run: |
+          ./bin/build
+          ccache --show-stats
+        env:
+          CCACHE_DIR: /home/runner/.cache/ccache
 
       - name: Test (offscreen)
         run: ./bin/test --scaling --timing
         env:
           QT_QPA_PLATFORM: offscreen
+          CCACHE_DIR: /home/runner/.cache/ccache
