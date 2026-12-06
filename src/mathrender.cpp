@@ -28,6 +28,13 @@ QString escapePlain(const QString &text) {
     return text.toHtmlEscaped().replace('\n', "<br>");
 }
 
+// bin/test sets this so a cold cache never starts Tectonic's bundle download;
+// the render then falls back to Unicode math instead of touching the network.
+bool mathCacheOnly() {
+    const QByteArray value = qgetenv("OMACARDS_MATH_CACHE_ONLY").trimmed().toLower();
+    return value == "1" || value == "true";
+}
+
 const QRegularExpression &mathPattern() {
     static const QRegularExpression pattern(R"re(\\\((.*?)\\\)|\$\$(.*?)\$\$)re",
                                             QRegularExpression::DotMatchesEverythingOption);
@@ -700,11 +707,12 @@ QString MathRenderer::renderLatex(const QString &expression) const {
         if (!tectonic.isEmpty()) {
             // Tectonic uses --untrusted (not pdflatex's -no-shell-escape) to disable
             // shell escape. Prefer its cached-only mode so normal renders stay fast;
-            // fall back to one download-enabled pass when the bundle is missing.
+            // fall back to one download-enabled pass when the bundle is missing,
+            // unless the offline gate forbids it.
             ok = run(tectonic, {"--untrusted", "--only-cached", "--outdir=" + outputDirectory, stem + ".tex"},
                      localTimeoutMs) &&
                  QFileInfo::exists(pdf);
-            if (!ok) {
+            if (!ok && !mathCacheOnly()) {
                 QFile::remove(pdf);
                 ok = run(tectonic, {"--untrusted", "--outdir=" + outputDirectory, stem + ".tex"}, downloadTimeoutMs) &&
                      QFileInfo::exists(pdf);

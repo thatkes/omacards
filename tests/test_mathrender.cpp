@@ -93,10 +93,15 @@ struct TectonicFixture {
     QString argsLog = dir.filePath("args.log");
     ScopedEnv args{"OMACARDS_TEST_ARGS", argsLog};
     ScopedEnv missingBundle{"OMACARDS_TEST_MISSING_BUNDLE", "1"};
+    // The fake tools never touch the network, so the suite's offline gate stays
+    // out of the way; the gate has its own test.
+    ScopedEnv allowDownload{"OMACARDS_MATH_CACHE_ONLY", QString()};
     PathGuard path{bin, PathGuard::Mode::Prepend};
 
     TectonicFixture() {
         QVERIFY(dir.isValid());
+        // The fake tools never touch the network, so the suite's offline gate
+        // stays out of the way; the gate has its own test.
         QVERIFY(QDir().mkpath(bin));
         QVERIFY(QDir().mkpath(cache));
         const QString tectonic = QStringLiteral(R"sh(
@@ -174,6 +179,24 @@ void TestMathRender::tectonicRendererUsesSupportedFlags() {
     QVERIFY(log.contains("tectonic --untrusted --outdir="));
     QVERIFY(!log.contains("-no-shell-escape"));
     QVERIFY(log.contains("pdftocairo -svg "));
+}
+
+void TestMathRender::cacheOnlyEnvironmentSkipsTheDownloadPass() {
+    // The fixture marks the Tectonic bundle missing, so the cached-only pass
+    // fails and only the offline gate stops the download-enabled retry.
+    TectonicFixture fixture;
+    ScopedEnv cacheOnly("OMACARDS_MATH_CACHE_ONLY", "1");
+    MathRenderer renderer(fixture.cache);
+    QVERIFY(renderer.hasRenderer());
+
+    const QString html = renderer.renderExpression("x^2");
+    QVERIFY(html.startsWith(QStringLiteral("<span")));
+
+    QFile logFile(fixture.argsLog);
+    QVERIFY(logFile.open(QIODevice::ReadOnly));
+    const QString log = QString::fromUtf8(logFile.readAll());
+    QCOMPARE(log.count("tectonic --untrusted"), 1);
+    QVERIFY(log.contains("--only-cached"));
 }
 
 void TestMathRender::cachedSvgKeepsNeutralInkAndThemesDataUri() {
@@ -374,6 +397,9 @@ void TestMathRender::failedLatexRenderFallsBackToUnicode() {
 
     PathGuard pathGuard(bin, PathGuard::Mode::Replace);
     ScopedEnv argsGuard("OMACARDS_TEST_ARGS", argsLog);
+    // This contract is the download-enabled retry; the fake tools never reach
+    // the network, so the suite's offline gate stays off here.
+    ScopedEnv allowDownload("OMACARDS_MATH_CACHE_ONLY", QString());
     MathRenderer renderer(cache);
     QVERIFY(renderer.hasRenderer()); // detection only checks that tools exist
 
