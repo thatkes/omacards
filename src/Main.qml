@@ -1459,7 +1459,9 @@ ApplicationWindow {
                                                 Layout.fillWidth: true
                                                 horizontalAlignment: Text.AlignHCenter
                                                 wrapMode: Text.Wrap
-                                                text: qsTr("Nothing is waiting in this deck. Add a card, import a file, or keep the material warm with cram.")
+                                                text: backend.allDueSession
+                                                      ? qsTr("Nothing is due in any deck. Add a card, import a file, or keep the material warm with cram.")
+                                                      : qsTr("Nothing is waiting in this deck. Add a card, import a file, or keep the material warm with cram.")
                                                 color: win.soft
                                                 font.pixelSize: 15
                                             }
@@ -1468,7 +1470,11 @@ ApplicationWindow {
                                                 spacing: 10
                                                 ActionButton {
                                                     primary: true
-                                                    label: qsTr("Cram this deck")
+                                                    // Cram stays per Deck; only the
+                                                    // empty All-decks copy names it.
+                                                    label: backend.allDueSession
+                                                           ? qsTr("Cram %1").arg(backend.currentDeck)
+                                                           : qsTr("Cram this deck")
                                                     hint: "C"
                                                     onClicked: win.startStudy("cram")
                                                 }

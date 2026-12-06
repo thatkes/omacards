@@ -19,6 +19,7 @@ private slots:
     void qmlCanNavigateLibraryCards();
     void qmlStudyAllDueButtonShowsStateAndPosition();
     void qmlStudyAllDueStartsFreshAcrossDecks();
+    void qmlAllDueEmptyStateNamesDeckForCram();
     void qmlDeckSelectorShowsCurrentDeckAndCounts();
     void qmlHomeFooterUsesCurrentDeckCardCount();
     void qmlDeckCycleKeysWrapAndAreScoped();
