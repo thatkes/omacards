@@ -464,7 +464,7 @@ ApplicationWindow {
             const entries = backend.deckSelector
             for (let i = 0; i < entries.length; ++i)
                 widest = Math.max(widest, nameMetrics.advanceWidth(entries[i].name))
-            // Row margins and spacing, the Current tag and the popup padding.
+            // Row margins and spacing, the Current marker and the popup padding.
             naturalWidth = Math.ceil(Math.max(pickerWidth, widest + 112))
         }
 
@@ -662,23 +662,23 @@ ApplicationWindow {
                             }
                         }
 
-                        Rectangle {
+                        // The Current row is marked with a check, not a pill:
+                        // the pill read like a button. Its tooltip keeps the
+                        // "current" meaning discoverable, and the fixed width
+                        // keeps the name column steady across rows.
+                        Label {
                             objectName: picker.popupObjectName + "RowTag" + index
-                            property string tagText: tagLabel.text
+                            property string tagText: text
                             visible: deckRow.current
-                            implicitWidth: tagLabel.implicitWidth + 14
-                            implicitHeight: 20
-                            radius: 10
-                            border.width: 1
-                            border.color: deckRow.candidate ? win.withAlpha(win.accentInk, 0.6) : win.muted
-
-                            Label {
-                                id: tagLabel
-                                anchors.centerIn: parent
-                                text: qsTr("Current")
-                                color: deckRow.candidate ? win.withAlpha(win.accentInk, 0.8) : win.muted
-                                font.pixelSize: 10
-                            }
+                            text: "\u2713"
+                            Layout.preferredWidth: 20
+                            horizontalAlignment: Text.AlignHCenter
+                            color: deckRow.candidate ? win.accentInk : theme.green
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
+                            ToolTip.text: qsTr("Current deck")
+                            ToolTip.visible: deckRow.current && rowMouse.containsMouse
+                            ToolTip.delay: 0
                         }
                     }
 
