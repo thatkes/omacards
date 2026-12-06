@@ -1696,9 +1696,13 @@ ApplicationWindow {
                                                     elide: Text.ElideRight
                                                 }
                                                 Label {
+                                                    objectName: "libraryDeckCounts"
                                                     Layout.fillWidth: true
+                                                    // Scheduled counts the whole Deck;
+                                                    // the card count follows the search.
                                                     text: backend.cardList.length + (backend.cardList.length === 1 ? qsTr(" card") : qsTr(" cards"))
                                                           + " · " + backend.dueCount + qsTr(" due")
+                                                          + " · " + backend.deckScheduled + qsTr(" scheduled")
                                                     color: win.muted
                                                     font.pixelSize: 12
                                                 }

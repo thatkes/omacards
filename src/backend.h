@@ -34,6 +34,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString reviewButtonLabel READ reviewButtonLabel NOTIFY reviewActionChanged)
     Q_PROPERTY(int deckDue READ deckDue NOTIFY dueCountChanged)
     Q_PROPERTY(int deckNew READ deckNew NOTIFY dueCountChanged)
+    Q_PROPERTY(int deckScheduled READ deckScheduled NOTIFY decksChanged)
     Q_PROPERTY(int streak READ streak NOTIFY dueCountChanged)
     Q_PROPERTY(QVariantList deckList READ deckSummaries NOTIFY decksChanged)
     Q_PROPERTY(QVariantList deckSelector READ deckSelector NOTIFY decksChanged)
@@ -101,6 +102,9 @@ public:
     QString reviewButtonLabel() const;
     int deckDue() const { return m_planner.deckDue(m_deckRepo.deckIndex(m_currentDeck)); }
     int deckNew() const { return m_planner.deckNew(m_deckRepo.deckIndex(m_currentDeck)); }
+    // Whole-Deck count of cards already in review (reps > 0), not due now and
+    // not the search-filtered list.
+    int deckScheduled() const { return m_planner.deckScheduled(m_deckRepo.deckIndex(m_currentDeck)); }
     int streak() const { return m_store.summary(m_dayStartHour).streak; }
     int reviewed() const { return m_session.reviewed(); }
     int good() const { return m_session.good(); }

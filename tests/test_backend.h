@@ -22,6 +22,7 @@ private slots:
     void qmlAllDueEmptyStateNamesDeckForCram();
     void qmlDeckSelectorShowsCurrentDeckAndCounts();
     void qmlHomeFooterUsesCurrentDeckCardCount();
+    void qmlLibraryHeaderShowsScheduledCount();
     void qmlDeckCycleKeysWrapAndAreScoped();
     void qmlDeckPickerClickCommitsAndLongNamesElideViaVisibleRow();
     void qmlLeavingScreenCancelsDeckPickerLikeEscape();

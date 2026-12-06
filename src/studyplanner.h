@@ -65,6 +65,9 @@ public:
     int newCount(const QString &deckName = {}) const;
     int deckDue(int deckIndex) const;
     int deckNew(int deckIndex) const;
+    // Cards in the Deck whose Scheduling state has reps > 0, whether or not
+    // they are due today. Independent of the search-filtered card list.
+    int deckScheduled(int deckIndex) const;
     QVector<Card> dueCards(const QString &deckName = {}) const;
     void reviewIds(const QString &deckName, QStringList *dueIds, QStringList *newIds) const;
     QVariantList deckSummaries(const QString &currentDeck) const;

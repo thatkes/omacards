@@ -1213,6 +1213,52 @@ void TestBackend::qmlHomeFooterUsesCurrentDeckCardCount() {
     QVERIFY2(!text.contains("3 cards"), qPrintable(text));
 }
 
+void TestBackend::qmlLibraryHeaderShowsScheduledCount() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Alpha", &error));
+    for (int i = 0; i < 3; ++i)
+        QVERIFY(backend.createCard("Alpha", QString("Q%1").arg(i), "A", "basic", {}, &error));
+    backend.selectDeck("Alpha");
+    QVERIFY(backend.hasCard());
+
+    // Two cards enter review through the normal session path; the third stays
+    // new, so it is not scheduled.
+    for (int i = 0; i < 2; ++i) {
+        backend.reveal();
+        QVERIFY(backend.showingAnswer());
+        backend.rate(3);
+    }
+    QCOMPARE(backend.deckScheduled(), 2);
+    const QVariantList summaries = backend.deckSummaries();
+    QCOMPARE(summaries.size(), 1);
+    QCOMPARE(summaries.first().toMap().value("scheduled").toInt(), 2);
+    QCOMPARE(summaries.first().toMap().value("cards").toInt(), 3);
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QVERIFY(QMetaObject::invokeMethod(view.window, "openLibrary"));
+    QVERIFY(waitForScreen(view, QStringLiteral("library")));
+
+    QQuickItem *counts = view.item(QStringLiteral("libraryDeckCounts"));
+    QVERIFY(counts);
+    const QString text = counts->property("text").toString();
+    QVERIFY2(text.contains("2 scheduled"), qPrintable(text));
+
+    // The search filter narrows the visible list, not the Deck count.
+    backend.setCardFilter("Q0");
+    QVERIFY(QTest::qWaitFor([&]() { return backend.cardList().size() == 1; }, 1000));
+    const auto headerShowsScheduled = [&]() { return counts->property("text").toString().contains("2 scheduled"); };
+    QVERIFY(QTest::qWaitFor(headerShowsScheduled, 1000));
+    const QString filteredText = counts->property("text").toString();
+    QVERIFY2(filteredText.contains("1 card"), qPrintable(filteredText));
+}
+
 void TestBackend::qmlDeckCycleKeysWrapAndAreScoped() {
     QTemporaryDir dir;
     Backend backend(dir.path(), dir.filePath("state.db"));
