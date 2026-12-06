@@ -121,6 +121,8 @@ Due cards are shown before New cards, and New cards follow deck-file order. The 
 
 ## Deck format
 
+A file that omacards writes looks like this:
+
 ```text
 # Deck: Spanish
 # Description: Words and phrases
@@ -133,10 +135,16 @@ Q: Solve \(x^2+1=0\)
 A: \(x=\pm i\)
 ---
 Q: The {{c1::cat}} sleeps.
+A: cat
 type: cloze
 ```
 
-Questions and answers may span multiple lines: indent every continuation line with exactly two spaces. `omacards check` reports lines with more indentation as Deck issues.
+- Required: `# Deck:`, a `---` before each card, and `Q:` with `A:` for every card. A Cloze card may leave `A:` empty.
+- Optional: `# Description:` and `tags:`.
+- App-written: `type: cloze` on Cloze cards (`basic` is omitted), and `id:` only when a card pins one.
+- Continuation: exactly two leading spaces on every continuation line.
+
+`omacards check` reports lines with more indentation as Deck issues.
 
 A Cloze card stores the full sentence in its Question and uses `{{c1::answer}}` for the hidden passage. The answer may be omitted because the reveal comes from the marker at display time. A marker alone sets the type after #186; an explicit `--type` still wins. Type values are lowercase: `basic` or `cloze`. Multiple markers keep their numbers, and `{{c1::answer::hint}}` drops the `::hint` for both Anki imports and hand-written cards.
 
