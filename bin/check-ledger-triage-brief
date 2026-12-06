@@ -1,0 +1,109 @@
+#!/bin/sh
+set -eu
+
+# A row that still says needs-triage or deferred while the issue carries the
+# ready-for-agent label and a triage Agent Brief is work the ledger is hiding:
+# the decision already exists in the issue. Tests pass both inputs as fixtures;
+# normal use reads the local ledger and lists the labelled issues with gh.
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+
+usage() {
+    printf 'Usage: check-ledger-triage-brief [--ledger PATH] [--triage-file PATH]\n' >&2
+}
+
+ledger="$ROOT/docs/agents/wiki/backlog-queue-ledger.md"
+triage_file=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --ledger)
+            [ "$#" -ge 2 ] || { usage; exit 2; }
+            ledger=$2
+            shift 2
+            ;;
+        --triage-file)
+            [ "$#" -ge 2 ] || { usage; exit 2; }
+            triage_file=$2
+            shift 2
+            ;;
+        *)
+            usage
+            exit 2
+            ;;
+    esac
+done
+
+if [ ! -f "$ledger" ]; then
+    printf 'Ledger not found at %s; skipping check\n' "$ledger" >&2
+    exit 0
+fi
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+
+if [ -n "$triage_file" ]; then
+    triage_source=$triage_file
+else
+    triage_source="$tmp/gh-triage"
+    if ! gh issue list --state open --label ready-for-agent --limit 100 \
+        --json number,comments \
+        --jq '.[] | "\(.number) \(if ([.comments[].body | contains("Agent Brief")] | any) then "brief" else "no-brief" end)"' \
+        > "$triage_source"; then
+        printf 'ERROR could not list ready-for-agent issues\n' >&2
+        exit 1
+    fi
+fi
+
+report="$(awk -F '[|]' -v triage="$triage_source" '
+    function trim(value) {
+        gsub(/^[ \t]+|[ \t]+$/, "", value)
+        return value
+    }
+    BEGIN {
+        while ((getline line < triage) > 0) {
+            split(line, fields, " ")
+            if (fields[2] == "brief")
+                has_brief[fields[1]] = 1
+        }
+        close(triage)
+        starts = 0
+        ends = 0
+        inside = 0
+        bad = 0
+    }
+    /<!-- ledger-current-ids-start -->/ {
+        starts++
+        if (inside) bad = 1
+        inside = 1
+        next
+    }
+    /<!-- ledger-current-ids-end -->/ {
+        ends++
+        if (!inside) bad = 1
+        inside = 0
+        next
+    }
+    inside && /^\|/ {
+        if (NF < 4) { bad = 1; next }
+        id = trim($2)
+        state = trim($3)
+        gsub(/`/, "", state)
+        if (id == "id" || id ~ /^-+$/) next
+        if (id !~ /^#[0-9]+$/) { bad = 1; next }
+        number = id
+        gsub(/#/, "", number)
+        if (state == "merged" || state == "queued" || state == "running") next
+        if (number in has_brief)
+            printf "ERROR %s: row says %s but the issue has ready-for-agent and a triage Agent Brief\n", id, state
+    }
+    END {
+        if (starts != 1 || ends != 1 || inside || bad)
+            print "ERROR malformed ledger current-id section"
+    }
+' "$ledger")"
+
+if [ -n "$report" ]; then
+    printf '%s\n' "$report"
+    exit 1
+fi
+
+printf 'LEDGER TRIAGE OK\n'
