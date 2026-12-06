@@ -1070,10 +1070,13 @@ void TestBackend::qmlDeckSelectorShowsCurrentDeckAndCounts() {
     const QString countsText = counts->property("text").toString();
     QVERIFY2(countsText.contains("2 cards"), qPrintable(countsText));
     QVERIFY2(countsText.contains("0 due"), qPrintable(countsText));
+    // The Current row carries a checkmark marker, not a "Current" pill.
     QQuickItem *tag = pickerItem(view, QStringLiteral("homeDeckPopupRowTag0"));
     QVERIFY(tag);
     QVERIFY(tag->isVisible());
-    QVERIFY2(tag->property("tagText").toString().contains("Current"), qPrintable(tag->property("tagText").toString()));
+    const QString markerText = tag->property("tagText").toString();
+    QCOMPARE(markerText, QString(QChar(0x2713)));
+    QVERIFY2(!markerText.contains("Current"), qPrintable(markerText));
     QQuickItem *otherTag = pickerItem(view, QStringLiteral("homeDeckPopupRowTag1"));
     QVERIFY(otherTag);
     QVERIFY(!otherTag->isVisible());
