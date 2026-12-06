@@ -60,6 +60,9 @@ private slots:
     void previewZeroCardDeckIssues();
     void configValidationAndPersistence();
     void flagEqualsFormsMatchSeparateArgs();
+    void valueFlagsRejectMissingValues();
+    void configRejectsInvalidValuesWithoutWriting();
+    void flagTextAsValueUsesEqualsForm();
     void warmReportsRenderedAndCached();
     void warmRejectsUnknownAndEmptyDecks();
     void deckFailureMessagesNameCauseAndNextStep();

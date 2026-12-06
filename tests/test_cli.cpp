@@ -3510,4 +3510,158 @@ void TestCli::flagEqualsFormsMatchSeparateArgs() {
     QCOMPARE(codeSeparate, 0);
     QCOMPARE(codeEquals, 0);
     QCOMPARE(QJsonDocument(allowanceEquals).toJson(), QJsonDocument(allowanceSeparate).toJson());
+
+    const QJsonObject typedSeparate = runCli({"add-card", "--deck", "D", "--question", "Typed", "--answer", "A",
+                                              "--type", "basic", "--tags", "x,y", "--json"},
+                                             separateDecks, separateDb, &codeSeparate);
+    const QJsonObject typedEquals =
+        runCli({"add-card", "--deck=D", "--question=Typed", "--answer=A", "--type=basic", "--tags=x,y", "--json"},
+               equalsDecks, equalsDb, &codeEquals);
+    QCOMPARE(codeSeparate, 0);
+    QCOMPARE(codeEquals, 0);
+    QCOMPARE(QJsonDocument(typedEquals).toJson(), QJsonDocument(typedSeparate).toJson());
+
+    const QString typedId = typedSeparate.value(QStringLiteral("id")).toString();
+    QVERIFY(!typedId.isEmpty());
+    QCOMPARE(typedEquals.value(QStringLiteral("id")).toString(), typedId);
+    const QJsonObject cardSeparatePreview =
+        runCli({"preview", "--deck", "D", "--card", typedId, "--json"}, separateDecks, separateDb, &codeSeparate);
+    const QJsonObject cardEqualsPreview =
+        runCli({"preview", "--deck=D", "--card=" + typedId, "--json"}, equalsDecks, equalsDb, &codeEquals);
+    QCOMPARE(codeSeparate, 0);
+    QCOMPARE(codeEquals, 0);
+    QCOMPARE(QJsonDocument(cardEqualsPreview).toJson(), QJsonDocument(cardSeparatePreview).toJson());
+
+    // The due timestamp differs between the two isolated stores, so compare the
+    // scheduling result rather than the absolute time.
+    const QJsonObject reviewSeparate =
+        runCli({"review", "-c", typedId, "-r", "3", "--json"}, separateDecks, separateDb, &codeSeparate);
+    const QJsonObject reviewEquals =
+        runCli({"review", "--card=" + typedId, "--rating=3", "--json"}, equalsDecks, equalsDb, &codeEquals);
+    QCOMPARE(codeSeparate, 0);
+    QCOMPARE(codeEquals, 0);
+    QCOMPARE(reviewEquals.value(QStringLiteral("rating")).toInt(),
+             reviewSeparate.value(QStringLiteral("rating")).toInt());
+    QCOMPARE(reviewEquals.value(QStringLiteral("intervalDays")).toInt(),
+             reviewSeparate.value(QStringLiteral("intervalDays")).toInt());
+
+    const QJsonObject cramSeparate =
+        runCli({"cram", "--deck", "D", "--steps", "6", "--json"}, separateDecks, separateDb, &codeSeparate);
+    const QJsonObject cramEquals =
+        runCli({"cram", "--deck=D", "--steps=6", "--json"}, equalsDecks, equalsDb, &codeEquals);
+    QCOMPARE(codeSeparate, 0);
+    QCOMPARE(codeEquals, 0);
+    QCOMPARE(QJsonDocument(cramEquals).toJson(), QJsonDocument(cramSeparate).toJson());
+
+    const QJsonObject settingsSeparate = runCli({"config", "--day-start-hour", "3", "--retention", "0.80", "--json"},
+                                                separateDecks, separateDb, &codeSeparate);
+    const QJsonObject settingsEquals =
+        runCli({"config", "--day-start-hour=3", "--retention=0.80", "--json"}, equalsDecks, equalsDb, &codeEquals);
+    QCOMPARE(codeSeparate, 0);
+    QCOMPARE(codeEquals, 0);
+    QCOMPARE(QJsonDocument(settingsEquals).toJson(), QJsonDocument(settingsSeparate).toJson());
+}
+
+void TestCli::valueFlagsRejectMissingValues() {
+    QTemporaryDir dir;
+    const QString decks = dir.filePath("decks");
+    const QString database = dir.filePath("state.db");
+    QVERIFY(QDir().mkpath(decks));
+    EnvGuard env(decks, database);
+
+    int code = -1;
+    const QStringList valueFlags = {
+        "--deck",           "-d",         "--question", "-q", "--answer", "-a",
+        "--type",           "--tags",     "--card",     "-c", "--input",  "-i",
+        "--description",    "--format",   "--rating",   "-r", "--steps",  "--new-card-allowance",
+        "--day-start-hour", "--retention"};
+    for (const QString &flag : valueFlags) {
+        const QJsonObject result = runCli({"add-card", flag, "--json"}, decks, database, &code);
+        QCOMPARE(code, 1);
+        QVERIFY(!result.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(result.value(QStringLiteral("error")).toString(),
+                 QStringLiteral("Missing value for flag: %1").arg(flag));
+    }
+
+    // A known flag is never consumed as a value, in either spelling.
+    QByteArray errors;
+    QCOMPARE(runCliText({"add-card", "-q", "-a", "A", "-d", "D"}, decks, database, &code, &errors), QString());
+    QCOMPARE(code, 1);
+    QVERIFY(QString::fromUtf8(errors).contains(QStringLiteral("Missing value for flag: -q")));
+    const QJsonObject equalsNext = runCli({"add-card", "--question", "--answer=A", "--json"}, decks, database, &code);
+    QCOMPARE(code, 1);
+    QCOMPARE(equalsNext.value(QStringLiteral("error")).toString(),
+             QStringLiteral("Missing value for flag: --question"));
+
+    // Rejected commands write nothing: the Deck the flags named does not exist.
+    const QJsonObject listed = runCli({"decks", "--json"}, decks, database, &code);
+    QCOMPARE(code, 0);
+    QCOMPARE(listed.value(QStringLiteral("decks")).toArray().size(), 0);
+}
+
+void TestCli::configRejectsInvalidValuesWithoutWriting() {
+    QTemporaryDir dir;
+    const QString decks = dir.filePath("decks");
+    const QString database = dir.filePath("state.db");
+    QVERIFY(QDir().mkpath(decks));
+    EnvGuard env(decks, database);
+
+    int code = -1;
+    const QJsonObject before = runCli({"config", "--json"}, decks, database, &code);
+    QCOMPARE(code, 0);
+
+    auto expectError = [&](const QStringList &args, const QString &message) {
+        const QJsonObject result = runCli(args, decks, database, &code);
+        QCOMPARE(code, 1);
+        QCOMPARE(result.value(QStringLiteral("error")).toString(), message);
+    };
+    expectError({"config", "--retention", "0", "--json"}, "Retention must be between 0.70 and 0.99");
+    expectError({"config", "--retention=0", "--json"}, "Retention must be between 0.70 and 0.99");
+    expectError({"config", "--retention", "-0.5", "--json"}, "Retention must be between 0.70 and 0.99");
+    expectError({"config", "--retention", "abc", "--json"}, "--retention must be a number");
+    expectError({"config", "--new-card-allowance", "-5", "--json"}, "New-card allowance must be 0 or more");
+    expectError({"config", "--new-card-allowance", "nope", "--json"}, "--new-card-allowance must be a number");
+    expectError({"config", "--day-start-hour", "nope", "--json"}, "--day-start-hour must be a number");
+    expectError({"config", "--day-start-hour=24", "--json"}, "Day start hour must be between 0 and 23");
+
+    const QJsonObject after = runCli({"config", "--json"}, decks, database, &code);
+    QCOMPARE(code, 0);
+    QCOMPARE(QJsonDocument(after).toJson(), QJsonDocument(before).toJson());
+
+    // -1 stays the explicit leave-unchanged sentinel for all three Settings.
+    const QJsonObject unchanged =
+        runCli({"config", "--new-card-allowance", "-1", "--day-start-hour", "-1", "--retention", "-1", "--json"}, decks,
+               database, &code);
+    QCOMPARE(code, 0);
+    QVERIFY(unchanged.value(QStringLiteral("ok")).toBool());
+    const QJsonObject reread = runCli({"config", "--json"}, decks, database, &code);
+    QCOMPARE(code, 0);
+    QCOMPARE(QJsonDocument(reread).toJson(), QJsonDocument(before).toJson());
+}
+
+void TestCli::flagTextAsValueUsesEqualsForm() {
+    QTemporaryDir dir;
+    const QString decks = dir.filePath("decks");
+    const QString database = dir.filePath("state.db");
+    QVERIFY(QDir().mkpath(decks));
+    EnvGuard env(decks, database);
+
+    int code = -1;
+    const QJsonObject added =
+        runCli({"add-card", "--deck=D", "--question=--json", "--answer=A", "--json"}, decks, database, &code);
+    QCOMPARE(code, 0);
+    QVERIFY(added.value(QStringLiteral("ok")).toBool());
+    const QJsonObject cards = runCli({"cards", "--deck", "D", "--json"}, decks, database, &code);
+    QCOMPARE(code, 0);
+    const QJsonArray list = cards.value(QStringLiteral("cards")).toArray();
+    QCOMPARE(list.size(), 1);
+    QCOMPARE(list.first().toObject().value(QStringLiteral("question")).toString(), QStringLiteral("--json"));
+
+    // The separate spelling is a missing value, not a silently stripped token.
+    const QJsonObject missing =
+        runCli({"add-card", "--deck", "D", "--question", "--json", "--answer", "A", "--json"}, decks, database, &code);
+    QCOMPARE(code, 1);
+    QCOMPARE(missing.value(QStringLiteral("error")).toString(), QStringLiteral("Missing value for flag: --question"));
+    const QJsonObject stillOne = runCli({"cards", "--deck", "D", "--json"}, decks, database, &code);
+    QCOMPARE(stillOne.value(QStringLiteral("cards")).toArray().size(), 1);
 }

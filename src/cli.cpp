@@ -52,6 +52,10 @@ struct Options {
     bool json = false;
     bool math = false;
     bool strict = false;
+    bool newCardAllowanceSet = false;
+    bool dayStartHourSet = false;
+    bool retentionSet = false;
+    QString argumentError;
     bool deckSet = false;
     bool questionSet = false;
     bool answerSet = false;
@@ -72,6 +76,119 @@ const QString &guiCommand() {
 // Help is a request for syntax, never a positional value or a flag argument.
 bool hasHelpFlag(const QStringList &arguments) {
     return arguments.contains(QStringLiteral("--help")) || arguments.contains(QStringLiteral("-h"));
+}
+
+// One flag table drives both spellings. Every value flag accepts `--name VALUE`
+// and `--name=VALUE`; short aliases stay separate-only. Boolean flags take no
+// value, so `--json=...` is an unknown flag. A value that is itself a known
+// flag must use the equals form, e.g. `--question=--json`.
+const QStringList &valueFlagNames() {
+    static const QStringList names = {
+        QStringLiteral("deck"),           QStringLiteral("question"),    QStringLiteral("answer"),
+        QStringLiteral("type"),           QStringLiteral("tags"),        QStringLiteral("card"),
+        QStringLiteral("input"),          QStringLiteral("description"), QStringLiteral("format"),
+        QStringLiteral("rating"),         QStringLiteral("steps"),       QStringLiteral("new-card-allowance"),
+        QStringLiteral("day-start-hour"), QStringLiteral("retention")};
+    return names;
+}
+
+const QHash<QString, QString> &valueFlagAliases() {
+    static const QHash<QString, QString> aliases = {
+        {QStringLiteral("-d"), QStringLiteral("deck")},   {QStringLiteral("-q"), QStringLiteral("question")},
+        {QStringLiteral("-a"), QStringLiteral("answer")}, {QStringLiteral("-c"), QStringLiteral("card")},
+        {QStringLiteral("-i"), QStringLiteral("input")},  {QStringLiteral("-r"), QStringLiteral("rating")}};
+    return aliases;
+}
+
+bool isBooleanFlagName(const QString &name) {
+    return name == QLatin1String("json") || name == QLatin1String("math") || name == QLatin1String("strict") ||
+           name == QLatin1String("help");
+}
+
+// True for any token a user could have meant as a flag, in either spelling.
+// Lookahead uses this so a known flag is never consumed as another flag's value.
+bool isKnownFlagToken(const QString &arg) {
+    if (arg.startsWith(QLatin1String("--"))) {
+        const QString name = arg.mid(2).section(QLatin1Char('='), 0, 0);
+        return valueFlagNames().contains(name) || isBooleanFlagName(name);
+    }
+    if (arg.size() == 2 && arg.startsWith(QLatin1Char('-')))
+        return valueFlagAliases().contains(arg) || arg == QLatin1String("-h");
+    return false;
+}
+
+QString valueFlagName(const QString &arg) {
+    if (arg.startsWith(QLatin1String("--")) && !arg.contains(QLatin1Char('='))) {
+        const QString name = arg.mid(2);
+        return valueFlagNames().contains(name) ? name : QString();
+    }
+    if (arg.size() == 2 && arg.startsWith(QLatin1Char('-')))
+        return valueFlagAliases().value(arg);
+    return {};
+}
+
+QString booleanFlagName(const QString &arg) {
+    if (arg.startsWith(QLatin1String("--")) && !arg.contains(QLatin1Char('='))) {
+        const QString name = arg.mid(2);
+        return isBooleanFlagName(name) ? name : QString();
+    }
+    if (arg == QLatin1String("-h"))
+        return QStringLiteral("help");
+    return {};
+}
+
+void assignFlagValue(Options &options, const QString &name, const QString &value) {
+    auto setError = [&](const QString &message) {
+        if (options.argumentError.isEmpty())
+            options.argumentError = message;
+    };
+    if (name == QLatin1String("deck")) {
+        options.deck = value;
+        options.deckSet = true;
+    } else if (name == QLatin1String("question")) {
+        options.question = value;
+        options.questionSet = true;
+    } else if (name == QLatin1String("answer")) {
+        options.answer = value;
+        options.answerSet = true;
+    } else if (name == QLatin1String("type")) {
+        options.type = value;
+        options.typeSet = true;
+    } else if (name == QLatin1String("tags")) {
+        options.tags = value;
+        options.tagsSet = true;
+    } else if (name == QLatin1String("card")) {
+        options.card = value;
+    } else if (name == QLatin1String("input")) {
+        options.input = value;
+    } else if (name == QLatin1String("description")) {
+        options.description = value;
+        options.descriptionSet = true;
+    } else if (name == QLatin1String("format")) {
+        options.format = value;
+    } else if (name == QLatin1String("rating")) {
+        options.rating = value.toInt();
+    } else if (name == QLatin1String("steps")) {
+        options.steps = value.toInt();
+    } else if (name == QLatin1String("new-card-allowance")) {
+        bool ok = false;
+        options.newCardAllowance = value.toInt(&ok);
+        options.newCardAllowanceSet = true;
+        if (!ok)
+            setError(QObject::tr("--new-card-allowance must be a number"));
+    } else if (name == QLatin1String("day-start-hour")) {
+        bool ok = false;
+        options.dayStartHour = value.toInt(&ok);
+        options.dayStartHourSet = true;
+        if (!ok)
+            setError(QObject::tr("--day-start-hour must be a number"));
+    } else if (name == QLatin1String("retention")) {
+        bool ok = false;
+        options.retention = value.toDouble(&ok);
+        options.retentionSet = true;
+        if (!ok)
+            setError(QObject::tr("--retention must be a number"));
+    }
 }
 
 // Frozen wrapper text lives beside the registry in src/cli-wrappers.txt and is
@@ -123,84 +240,57 @@ QString clozeMarkerRequiredMessage() {
 
 Options parse(const QStringList &arguments) {
     Options options;
-    QStringList rest = arguments;
-    rest.removeAll(QString("--json"));
-    rest.removeAll(QString("--math"));
-    rest.removeAll(QString("--strict"));
-    options.help = hasHelpFlag(arguments);
-    rest.removeAll(QStringLiteral("--help"));
-    rest.removeAll(QStringLiteral("-h"));
-    if (!rest.isEmpty())
-        options.command = rest.takeFirst();
-    for (int i = 0; i < rest.size(); ++i) {
-        const QString arg = rest.at(i);
-        auto value = [&]() { return i + 1 < rest.size() ? rest.at(++i) : QString(); };
-        if (arg == "--deck" || arg == "-d") {
-            options.deck = value();
-            options.deckSet = true;
-        } else if (arg == "--question" || arg == "-q") {
-            options.question = value();
-            options.questionSet = true;
-        } else if (arg == "--answer" || arg == "-a") {
-            options.answer = value();
-            options.answerSet = true;
-        } else if (arg == "--type") {
-            options.type = value();
-            options.typeSet = true;
-        } else if (arg == "--tags") {
-            options.tags = value();
-            options.tagsSet = true;
-        } else if (arg == "--card" || arg == "-c")
-            options.card = value();
-        else if (arg == "--input" || arg == "-i")
-            options.input = value();
-        else if (arg == "--description") {
-            options.description = value();
-            options.descriptionSet = true;
-        } else if (arg == "--format")
-            options.format = value();
-        else if (arg == "--rating" || arg == "-r")
-            options.rating = value().toInt();
-        else if (arg == "--steps")
-            options.steps = value().toInt();
-        else if (arg == "--new-card-allowance")
-            options.newCardAllowance = value().toInt();
-        else if (arg == "--day-start-hour")
-            options.dayStartHour = value().toInt();
-        else if (arg == "--retention")
-            options.retention = value().toDouble();
-        else if (arg.startsWith("--deck=")) {
-            options.deck = arg.section('=', 1);
-            options.deckSet = true;
-        } else if (arg.startsWith("--question=")) {
-            options.question = arg.section('=', 1);
-            options.questionSet = true;
-        } else if (arg.startsWith("--answer=")) {
-            options.answer = arg.section('=', 1);
-            options.answerSet = true;
-        } else if (arg.startsWith("--input="))
-            options.input = arg.section('=', 1);
-        else if (arg.startsWith("--description=")) {
-            options.description = arg.section('=', 1);
-            options.descriptionSet = true;
-        } else if (arg.startsWith("--format="))
-            options.format = arg.section('=', 1);
-        else if (arg.startsWith("--new-card-allowance="))
-            options.newCardAllowance = arg.section('=', 1).toInt();
-        else if (options.command == "rename-deck") {
+    for (int i = 0; i < arguments.size(); ++i) {
+        const QString arg = arguments.at(i);
+        if (arg.startsWith(QLatin1String("--")) && arg.contains(QLatin1Char('='))) {
+            const int separator = arg.indexOf(QLatin1Char('='));
+            const QString name = arg.mid(2, separator - 2);
+            if (valueFlagNames().contains(name))
+                assignFlagValue(options, name, arg.mid(separator + 1));
+            else if (options.unknownFlag.isEmpty())
+                options.unknownFlag = arg;
+            continue;
+        }
+        const QString booleanName = booleanFlagName(arg);
+        if (!booleanName.isEmpty()) {
+            if (booleanName == QLatin1String("json"))
+                options.json = true;
+            else if (booleanName == QLatin1String("math"))
+                options.math = true;
+            else if (booleanName == QLatin1String("strict"))
+                options.strict = true;
+            else
+                options.help = true;
+            continue;
+        }
+        const QString valueName = valueFlagName(arg);
+        if (!valueName.isEmpty()) {
+            // A known flag after a value flag means the value was omitted, not
+            // that the flag itself is the value.
+            if (i + 1 >= arguments.size() || isKnownFlagToken(arguments.at(i + 1))) {
+                if (options.argumentError.isEmpty())
+                    options.argumentError = QObject::tr("Missing value for flag: %1").arg(arg);
+                continue;
+            }
+            assignFlagValue(options, valueName, arguments.at(++i));
+            continue;
+        }
+        if (arg.startsWith(QLatin1String("--"))) {
+            if (options.unknownFlag.isEmpty())
+                options.unknownFlag = arg;
+            continue;
+        }
+        if (options.command.isEmpty()) {
+            options.command = arg;
+        } else if (options.command == QLatin1String("rename-deck")) {
             if (options.path.isEmpty())
                 options.path = arg;
             else if (options.newName.isEmpty())
                 options.newName = arg;
-        } else if (arg.startsWith("--")) {
-            if (options.unknownFlag.isEmpty())
-                options.unknownFlag = arg;
-        } else if (options.path.isEmpty())
+        } else if (options.path.isEmpty()) {
             options.path = arg;
+        }
     }
-    options.json = arguments.contains(QString("--json"));
-    options.math = arguments.contains(QString("--math"));
-    options.strict = arguments.contains(QString("--strict"));
     return options;
 }
 
@@ -689,6 +779,8 @@ int run(const QStringList &arguments) {
     }
     if (!isHeadlessCommand(options.command))
         return fail(QObject::tr("Unknown command: %1").arg(options.command), options.json);
+    if (!options.argumentError.isEmpty())
+        return fail(options.argumentError, options.json);
     if (!options.unknownFlag.isEmpty())
         return fail(QObject::tr("Unknown flag: %1").arg(options.unknownFlag), options.json);
     // config changes global Settings only. A Deck scope is meaningless there,
@@ -976,12 +1068,17 @@ int run(const QStringList &arguments) {
     }
 
     if (options.command == "config") {
-        if (options.retention > 0 &&
+        // Validate every provided Setting before writing any of them. -1 is the
+        // explicit "leave unchanged" sentinel; every other out-of-range value
+        // fails the command instead of being silently ignored.
+        if (options.retentionSet && options.retention != -1.0 &&
             (options.retention < Config::kMinRetention || options.retention > Config::kMaxRetention))
             return fail(QObject::tr("Retention must be between 0.70 and 0.99"), json);
-        if (options.newCardAllowance > Config::kMaxNewPerDay)
+        if (options.newCardAllowanceSet && options.newCardAllowance < -1)
+            return fail(QObject::tr("New-card allowance must be 0 or more"), json);
+        if (options.newCardAllowanceSet && options.newCardAllowance > Config::kMaxNewPerDay)
             return fail(QObject::tr("New-card allowance must be 9999 or less"), json);
-        if (options.dayStartHour < -1 || options.dayStartHour > Config::kMaxDayStartHour)
+        if (options.dayStartHourSet && (options.dayStartHour < -1 || options.dayStartHour > Config::kMaxDayStartHour))
             return fail(QObject::tr("Day start hour must be between 0 and 23"), json);
         // The QML setters report write failures as signals; the CLI must turn
         // them into a non-zero exit instead of claiming success.
@@ -991,11 +1088,11 @@ int run(const QStringList &arguments) {
                 if (settingError.isEmpty())
                     settingError = message;
             });
-        if (options.newCardAllowance >= 0)
+        if (options.newCardAllowanceSet && options.newCardAllowance >= 0)
             backend.setNewCardAllowance(options.newCardAllowance);
-        if (options.dayStartHour >= 0)
+        if (options.dayStartHourSet && options.dayStartHour >= 0)
             backend.setDayStartHour(options.dayStartHour);
-        if (options.retention > 0)
+        if (options.retentionSet && options.retention > 0)
             backend.setDesiredRetention(options.retention);
         QObject::disconnect(connection);
         if (!settingError.isEmpty())
