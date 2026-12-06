@@ -361,6 +361,9 @@ void StudySession::queueMathPrefetch() {
 
 void StudySession::refreshDueCount() {
     m_dueCount = m_planner.availableCount() + m_progression.pendingRepeatCount();
+    // An empty m_deckName means this session spans every Deck, matching the
+    // scope the Study header reads.
+    m_scheduledDueCount = m_planner.scheduledDueCount(m_deckName) + m_progression.pendingRepeatCount();
     emit dueCountChanged();
 }
 

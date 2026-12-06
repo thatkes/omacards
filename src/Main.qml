@@ -319,27 +319,30 @@ ApplicationWindow {
     function heroTitle() {
         if (backend.totalCards === 0)
             return qsTr("Start your first deck.")
-        if (backend.dueCount > 0)
+        if (backend.deckScheduledDue > 0)
             return qsTr("Time to review.")
-        if (backend.newCount > 0)
+        if (backend.deckNew > 0)
             return qsTr("New cards are waiting.")
+        if (backend.allScheduledDue > 0)
+            return qsTr("Other decks have due cards.")
         return qsTr("All caught up.")
     }
 
     function heroDetail() {
         if (backend.totalCards === 0)
             return qsTr("Decks are plain text files, so you or your agent can edit them directly.")
-        if (backend.deckDue > 0)
+        if (backend.deckScheduledDue > 0)
             return qsTr("%1 due in %2. One card at a time, Again or Good.")
-                .arg(backend.deckDue).arg(backend.currentDeck)
+                .arg(backend.deckScheduledDue).arg(backend.currentDeck)
         if (backend.deckNew === 1)
             return qsTr("One new card left today in %1.").arg(backend.currentDeck)
         if (backend.deckNew > 1)
             return qsTr("%1 new cards left today in %2.", "", backend.deckNew)
                 .arg(backend.deckNew).arg(backend.currentDeck)
-        if (backend.dueCount > 0)
+        const otherDue = backend.allScheduledDue - backend.deckScheduledDue
+        if (otherDue > 0)
             return qsTr("%1 cards are due in other decks. Use the deck selector to switch.")
-                .arg(backend.dueCount)
+                .arg(otherDue)
         return qsTr("Nothing is due in %1. Cram a deck or import new material.").arg(backend.currentDeck)
     }
 
@@ -1105,8 +1108,8 @@ ApplicationWindow {
 
                                     Stat {
                                         Layout.fillWidth: true
-                                        value: backend.dueCount
-                                        label: qsTr("Due now")
+                                        value: backend.deckScheduledDue
+                                        label: qsTr("Due (this deck)")
                                         valueColor: theme.accent
                                     }
 
@@ -1114,8 +1117,8 @@ ApplicationWindow {
 
                                     Stat {
                                         Layout.fillWidth: true
-                                        value: backend.newCount
-                                        label: qsTr("New left today")
+                                        value: backend.deckNew
+                                        label: qsTr("New (this deck)")
                                         valueColor: theme.green
                                     }
 
@@ -1155,7 +1158,7 @@ ApplicationWindow {
 
                                 ActionButton {
                                     primary: true
-                                    label: backend.dueCount > 0 || backend.newCount > 0
+                                    label: backend.deckScheduledDue > 0 || backend.deckNew > 0
                                            ? qsTr("Start review") : qsTr("Review anyway")
                                     hint: "R"
                                     onClicked: win.startStudy("review")
@@ -1277,7 +1280,7 @@ ApplicationWindow {
                                                 return qsTr("SESSION")
                                             return backend.mode === "cram"
                                                    ? qsTr("CRAM · BOX %1 OF 5").arg(backend.currentLeitnerBox)
-                                                   : qsTr("REVIEW · %1 DUE").arg(backend.dueCount)
+                                                   : qsTr("REVIEW · %1 DUE").arg(backend.sessionScheduledDue)
                                         }
                                         color: win.muted
                                         font.pixelSize: 12
@@ -1701,7 +1704,7 @@ ApplicationWindow {
                                                     // Scheduled counts the whole Deck;
                                                     // the card count follows the search.
                                                     text: backend.cardList.length + (backend.cardList.length === 1 ? qsTr(" card") : qsTr(" cards"))
-                                                          + " · " + backend.dueCount + qsTr(" due")
+                                                          + " · " + backend.deckScheduledDue + qsTr(" due")
                                                           + " · " + backend.deckScheduled + qsTr(" scheduled")
                                                     color: win.muted
                                                     font.pixelSize: 12
