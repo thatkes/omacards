@@ -104,6 +104,7 @@ private:
 
     CachedSvg cachedSvg(const QString &path) const;
     bool hasCachedSvg(const QString &path) const;
+    bool svgHasBaseline(const QString &path) const;
     void forgetSvg(const QString &path) const;
     QString colorizedSvgUri(const QString &path, const QString &ink) const;
     QSize svgPixelSize(const QString &path) const;

@@ -299,7 +299,7 @@ QString MathRenderer::mathSvgPath(const QString &expression) const {
     // One neutral master per expression. The prefix invalidates the old
     // per-theme files without deleting them; they are simply never read.
     const QString base =
-        "eq5-" +
+        "eq6-" +
         QString::fromLatin1(QCryptographicHash::hash(expression.toUtf8(), QCryptographicHash::Sha256).toHex().left(20));
     return m_cache + "/" + base + ".svg";
 }
@@ -529,6 +529,32 @@ const QRegularExpression &blackFillPattern() {
     return black;
 }
 
+struct LatexMetrics {
+    bool valid = false;
+    double ht = 0.0;
+    double dp = 0.0;
+};
+
+LatexMetrics readLatexMetrics(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    static const QRegularExpression pattern(R"re(ht=([0-9.]+)pt;dp=([0-9.]+)pt)re");
+    const auto match = pattern.match(QString::fromUtf8(file.readAll()));
+    if (!match.hasMatch())
+        return {};
+    LatexMetrics metrics;
+    metrics.ht = match.captured(1).toDouble();
+    metrics.dp = match.captured(2).toDouble();
+    metrics.valid = true;
+    return metrics;
+}
+
+// Depthless formulas are aligned on the text baseline instead of the middle of
+// their image. Their page carries a 4pt bottom margin that middle alignment
+// needed; cropping it makes the image bottom the TeX baseline, so commas and
+// periods next to e^x, sin x and cos x sit on the same line. Formulas with
+// depth keep the middle alignment that keeps fractions readable inline.
 void normalizeCachedSvg(const QString &path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
@@ -536,6 +562,33 @@ void normalizeCachedSvg(const QString &path) {
     QString svg = QString::fromUtf8(file.readAll());
     file.close();
     scaleSvgRoot(svg);
+    const QFileInfo info(path);
+    const LatexMetrics metrics = readLatexMetrics(info.absolutePath() + "/tex/" + info.completeBaseName() + ".metrics");
+    if (metrics.valid && metrics.dp < 0.05) {
+        const QString tag = svgRootTag(svg);
+        static const QRegularExpression viewBox(R"re(viewBox="0 0 ([0-9.]+) ([0-9.]+)")re");
+        static const QRegularExpression heightPixels(R"re(\bheight="([0-9]+)px")re");
+        static const QRegularExpression widthPixels(R"re(\bwidth="([0-9]+)px")re");
+        const auto box = viewBox.match(tag);
+        const auto height = heightPixels.match(tag);
+        const auto width = widthPixels.match(tag);
+        if (box.hasMatch() && height.hasMatch() && width.hasMatch()) {
+            const double w = box.captured(1).toDouble();
+            const double h = box.captured(2).toDouble();
+            const double cropped = h - 4.0;
+            if (w > 0.0 && cropped > 1.0) {
+                QString root = tag;
+                root.replace(heightPixels,
+                             QStringLiteral("height=\"%1px\"").arg(qRound(width.captured(1).toInt() * cropped / w)));
+                root.replace(viewBox, QStringLiteral("viewBox=\"0 0 %1 %2\"").arg(w).arg(cropped, 0, 'f', 2));
+                const int close = root.lastIndexOf(QLatin1Char('>'));
+                if (close >= 0)
+                    root.insert(close,
+                                QStringLiteral(" data-omacards-baseline=\"1\" preserveAspectRatio=\"xMidYMin meet\""));
+                svg.replace(svg.indexOf(tag), tag.size(), root);
+            }
+        }
+    }
     if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
         file.write(svg.toUtf8());
 }
@@ -555,6 +608,14 @@ MathRenderer::CachedSvg MathRenderer::cachedSvg(const QString &path) const {
     cached.hasBytes = true;
     m_svgCache.insert(path, cached);
     return cached;
+}
+
+bool MathRenderer::svgHasBaseline(const QString &path) const {
+    const CachedSvg cached = cachedSvg(path);
+    if (!cached.hasBytes)
+        return false;
+    static const QRegularExpression marker(R"re(data-omacards-baseline="1")re");
+    return marker.match(QString::fromUtf8(cached.bytes)).hasMatch();
 }
 
 bool MathRenderer::hasCachedSvg(const QString &path) const {
@@ -665,11 +726,17 @@ QString MathRenderer::mathImageHtml(const QString &path, const QString &expressi
     // toHtmlEscaped() leaves apostrophes literal, which would close this
     // single-quoted attribute. Qt then loses the width and height that follow.
     const QString alt = expression.toHtmlEscaped().replace(QLatin1Char('\''), QStringLiteral("&#39;"));
-    return QStringLiteral("<img src='%1' alt='%2' width='%3' height='%4' align='middle' "
-                          "style='vertical-align: middle;'>")
+    // A cropped depthless SVG has a known baseline at its bottom edge. A
+    // formula with depth keeps middle alignment so fractions stay centered on
+    // the surrounding text rather than floating above it.
+    const bool baseline = svgHasBaseline(path);
+    return QStringLiteral("<img src='%1' alt='%2' width='%3' height='%4'%5 "
+                          "style='vertical-align: %6;'>")
         .arg(source, alt)
         .arg(pixels.width())
-        .arg(pixels.height());
+        .arg(pixels.height())
+        .arg(baseline ? QString() : QStringLiteral(" align='middle'"))
+        .arg(baseline ? QStringLiteral("baseline") : QStringLiteral("middle"));
 }
 
 QString MathRenderer::renderLatex(const QString &expression) const {
@@ -701,6 +768,13 @@ QString MathRenderer::renderLatex(const QString &expression) const {
                 "\\begin{document}\n"
                 "\\hoffset=-1in \\voffset=-1in\n"
                 "\\setbox0=\\hbox{$\\displaystyle %1$}\n"
+                // The SVG cannot describe where the TeX baseline sits. Write the box
+                // metrics beside it so the renderer can align depthless formulas on
+                // the text baseline without guessing from the image bounding box.
+                "\\newwrite\\omacardsmetrics\n"
+                "\\immediate\\openout\\omacardsmetrics=\\jobname.metrics\n"
+                "\\immediate\\write\\omacardsmetrics{ht=\\the\\ht0;dp=\\the\\dp0;wd=\\the\\wd0}\n"
+                "\\immediate\\closeout\\omacardsmetrics\n"
                 "\\pdfpagewidth=\\wd0 \\advance\\pdfpagewidth by 8pt\n"
                 "\\pdfpageheight=\\ht0 \\advance\\pdfpageheight by \\dp0 \\advance\\pdfpageheight by 8pt\n"
                 "\\shipout\\vbox{\\kern4pt\\hbox{\\kern4pt\\box0\\kern4pt}}\n"

@@ -278,7 +278,7 @@ is installed. Use notation that survives the fallback:
   prewarm the one-time Tectonic bundle download with
   `printf '\\documentclass{article}\n\\begin{document}$x^2$\\end{document}\n' > /tmp/warm.tex && tectonic --untrusted --outdir=/tmp /tmp/warm.tex`.
   Restart the app after installing. One neutral SVG per expression is cached
-  under an `eq5-` expression-only key in `$XDG_CACHE_HOME/omacards/math` (or
+  under an `eq6-` expression-only key in `$XDG_CACHE_HOME/omacards/math` (or
   the generic cache location when that variable is unset) and recolored for
   the active theme in a data URI at display time.
 

@@ -253,6 +253,10 @@ ApplicationWindow {
         statsVisible = true
     }
 
+    function hasInlineImages(html) {
+        return !!html && html.indexOf("<img") >= 0
+    }
+
     // Rich text sets <img> sizes from width/height attributes. Bring wide
     // pictures down to the text column width without touching the text around
     // them or the renderer that produced them.
@@ -1429,13 +1433,20 @@ ApplicationWindow {
                                                     width: Math.min(flashcardViewport.width - 96, 660)
                                                     spacing: 18
 
+                                                    // Qt Quick places inline images at the wrong x when a
+                                                    // centered rich-text line is narrower than the label: e^x
+                                                    // was followed by the whole centering gap before its comma.
+                                                    // A label sized to its content and left-aligned inside the
+                                                    // column keeps every image next to its own punctuation.
                                                     Label {
                                                         objectName: "studyQuestionLabel"
-                                                        width: parent.width
-                                                        horizontalAlignment: Text.AlignHCenter
+                                                        width: Math.min(parent.width, implicitWidth)
+                                                        x: (parent.width - width) / 2
+                                                        horizontalAlignment: win.hasInlineImages(text) ? Text.AlignLeft
+                                                                                                     : Text.AlignHCenter
                                                         wrapMode: Text.Wrap
                                                         textFormat: Text.RichText
-                                                        text: win.scaleImagesToWidth(backend.question, studyText.width)
+                                                        text: win.scaleImagesToWidth(backend.question, parent.width)
                                                         color: win.text
                                                         font.pixelSize: 30
                                                         font.weight: Font.DemiBold
@@ -1452,12 +1463,14 @@ ApplicationWindow {
 
                                                     Label {
                                                         objectName: "studyAnswerLabel"
-                                                        width: parent.width
+                                                        width: Math.min(parent.width, implicitWidth)
+                                                        x: (parent.width - width) / 2
                                                         visible: backend.showingAnswer
-                                                        horizontalAlignment: Text.AlignHCenter
+                                                        horizontalAlignment: win.hasInlineImages(text) ? Text.AlignLeft
+                                                                                                     : Text.AlignHCenter
                                                         wrapMode: Text.Wrap
                                                         textFormat: Text.RichText
-                                                        text: win.scaleImagesToWidth(backend.answer, studyText.width)
+                                                        text: win.scaleImagesToWidth(backend.answer, parent.width)
                                                         color: theme.accent
                                                         font.pixelSize: 24
                                                     }

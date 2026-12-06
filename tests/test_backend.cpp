@@ -4051,6 +4051,12 @@ void TestBackend::qmlStudyShowsMathPlaceholderUntilSvgArrives() {
                              5000);
     const QString swapped = question->property("text").toString();
     QVERIFY(swapped.contains(QStringLiteral("<img src='data:image/svg+xml;base64,")));
+    // A centered rich-text line narrower than its label misplaces inline images:
+    // Qt Quick leaves the centering gap after the first image. The label is
+    // sized to its content and left-aligned, while plain text stays centered.
+    QCOMPARE(question->property("horizontalAlignment").toInt(), static_cast<int>(Qt::AlignLeft));
+    QVERIFY(question->width() < question->parentItem()->width());
+    QCOMPARE(answer->property("horizontalAlignment").toInt(), static_cast<int>(Qt::AlignHCenter));
     QVERIFY(svgFromMathHtml(swapped).contains(QStringLiteral("width=\"120px\" height=\"48px\"")));
     // The apostrophes used to close the alt attribute early, so Qt parsed the
     // finished image as 0x0 and the SVG took its intrinsic size. It must parse

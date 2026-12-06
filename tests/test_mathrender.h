@@ -16,6 +16,8 @@ private slots:
     void renderExpressionUnicodeFallbackIsStable();
     void unicodeMathCharacterization();
     void warningsDeduplicateAndFilterCommands();
+    void depthlessSvgIsCroppedToItsBaseline();
+    void formulasWithDepthKeepMiddleAlignment();
     void dviToolchainUsesNoShellEscapeAndNoFonts();
     void failedLatexRenderFallsBackToUnicode();
     void pdftocairoPixelUnitsScaleImageAndSvg();

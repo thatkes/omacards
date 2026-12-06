@@ -46,6 +46,27 @@ for arg do svg="$arg"; done
     return writeFakeTool(binDir, "tectonic", tectonicBody) && writeFakeTool(binDir, "pdftocairo", cairoBody);
 }
 
+bool writeMetricsPdfToolchain(const QString &binDir, const QString &svg, const QString &metrics) {
+    const QString tectonicBody = QStringLiteral(R"sh(
+out=
+tex=
+for arg do
+    case "$arg" in --outdir=*) out=${arg#--outdir=} ;; esac
+    tex="$arg"
+done
+base=${tex##*/}
+base=${base%.tex}
+printf '%s\n' '%PDF-1.4' > "$out/$base.pdf"
+printf '%s\n' '%METRICS%' > "$out/$base.metrics"
+)sh")
+                                     .replace("%METRICS%", metrics);
+    const QString cairoBody = svgWriterBody(svg, QStringLiteral(R"sh(
+svg=
+for arg do svg="$arg"; done
+)sh"));
+    return writeFakeTool(binDir, "tectonic", tectonicBody) && writeFakeTool(binDir, "pdftocairo", cairoBody);
+}
+
 bool writePartlyFailingPdfToolchain(const QString &binDir, const QString &svg) {
     const QString tectonicBody = QStringLiteral(R"sh(
 out=
@@ -208,7 +229,7 @@ void TestMathRender::cachedSvgKeepsNeutralInkAndThemesDataUri() {
     // toolchain's black fill; the ink appears only in the emitted data URI.
     const QStringList neutralFiles = QDir(fixture.cache).entryList({"*.svg"});
     QCOMPARE(neutralFiles.size(), 1);
-    QVERIFY(neutralFiles.first().startsWith("eq5-"));
+    QVERIFY(neutralFiles.first().startsWith("eq6-"));
     QFile neutral(fixture.cache + "/" + neutralFiles.first());
     QVERIFY(neutral.open(QIODevice::ReadOnly));
     const QString neutralSvg = QString::fromUtf8(neutral.readAll());
@@ -340,6 +361,62 @@ void TestMathRender::warningsDeduplicateAndFilterCommands() {
                        "\\text{x} \\mathrm{x} \\mathbf{x} \\displaystyle x \\left( x \\right)\\)");
     QVERIFY(renderer.warnings(known).isEmpty());
     QVERIFY(renderer.warnings(QStringLiteral("plain \\foobar text")).isEmpty());
+}
+
+void TestMathRender::depthlessSvgIsCroppedToItsBaseline() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString bin = dir.filePath("bin");
+    const QString cache = dir.filePath("cache");
+    QVERIFY(QDir().mkpath(bin));
+    QVERIFY(QDir().mkpath(cache));
+    const QString svg = QStringLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24pt\" height=\"16.4pt\" "
+                                       "viewBox=\"0 0 24 16.4\"><g fill=\"rgb(0%, 0%, 0%)\"/></svg>");
+    QVERIFY(writeMetricsPdfToolchain(bin, svg, QStringLiteral("ht=8.4pt;dp=0pt;wd=16pt")));
+    PathGuard pathGuard(bin, PathGuard::Mode::Prepend);
+    MathRenderer renderer(cache);
+    QVERIFY(renderer.hasRenderer());
+
+    const QString html = renderer.renderExpression("e^x", QStringLiteral("#000000"), MathScale::kAnswer);
+    QVERIFY(html.contains(QStringLiteral("style='vertical-align: baseline;'")));
+    QVERIFY(!html.contains(QStringLiteral("align='middle'")));
+
+    const QStringList files = QDir(cache).entryList({"*.svg"});
+    QCOMPARE(files.size(), 1);
+    QFile file(cache + "/" + files.first());
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QString root = QString::fromUtf8(file.readAll());
+    QVERIFY(root.contains(QStringLiteral("data-omacards-baseline=\"1\"")));
+    QVERIFY(root.contains(QStringLiteral("viewBox=\"0 0 24 12.40\"")));
+    QVERIFY(root.contains(QStringLiteral("height=\"33px\"")));
+    QVERIFY(root.contains(QStringLiteral("preserveAspectRatio=\"xMidYMin meet\"")));
+}
+
+void TestMathRender::formulasWithDepthKeepMiddleAlignment() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString bin = dir.filePath("bin");
+    const QString cache = dir.filePath("cache");
+    QVERIFY(QDir().mkpath(bin));
+    QVERIFY(QDir().mkpath(cache));
+    const QString svg = QStringLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24pt\" height=\"16.4pt\" "
+                                       "viewBox=\"0 0 24 16.4\"><g fill=\"rgb(0%, 0%, 0%)\"/></svg>");
+    QVERIFY(writeMetricsPdfToolchain(bin, svg, QStringLiteral("ht=6pt;dp=2.4pt;wd=16pt")));
+    PathGuard pathGuard(bin, PathGuard::Mode::Prepend);
+    MathRenderer renderer(cache);
+    QVERIFY(renderer.hasRenderer());
+
+    const QString html = renderer.renderExpression("\\frac{1}{2}", QStringLiteral("#000000"), MathScale::kAnswer);
+    QVERIFY(html.contains(QStringLiteral("style='vertical-align: middle;'")));
+    QVERIFY(html.contains(QStringLiteral("align='middle'")));
+
+    const QStringList files = QDir(cache).entryList({"*.svg"});
+    QCOMPARE(files.size(), 1);
+    QFile file(cache + "/" + files.first());
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QString root = QString::fromUtf8(file.readAll());
+    QVERIFY(!root.contains(QStringLiteral("data-omacards-baseline")));
+    QVERIFY(root.contains(QStringLiteral("viewBox=\"0 0 24 16.4\"")));
 }
 
 void TestMathRender::dviToolchainUsesNoShellEscapeAndNoFonts() {
@@ -509,8 +586,8 @@ void TestMathRender::warmRendersMissingExpressionsAndSkipsHits() {
 
     const QString xPath = renderer.cachedSvgPath("x^2");
     const QString yPath = renderer.cachedSvgPath("y^2");
-    QVERIFY(xPath.startsWith(cache + "/eq5-"));
-    QVERIFY(yPath.startsWith(cache + "/eq5-"));
+    QVERIFY(xPath.startsWith(cache + "/eq6-"));
+    QVERIFY(yPath.startsWith(cache + "/eq6-"));
     QVERIFY(xPath != yPath);
     // Warming writes the same neutral master a live render reads; the data
     // URI carries the requested ink, so no themed file appears.
