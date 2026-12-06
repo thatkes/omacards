@@ -2315,8 +2315,8 @@ ApplicationWindow {
 
                 Repeater {
                     model: [
-                        { keys: "Space", action: qsTr("Start review, always flip the card, or continue") },
-                        { keys: "↑ / ↓", action: qsTr("Scroll a long card, or flip at the end") },
+                        { keys: "Space", action: qsTr("Start review, Reveal the Flashcard, or continue") },
+                        { keys: "↑ / ↓", action: qsTr("Scroll a long card, or Reveal at the end") },
                         { keys: "1 / A / ←", action: qsTr("Again") },
                         { keys: "2 / G / →", action: qsTr("Good") },
                         { keys: "R / C", action: qsTr("Review or cram mode") },
@@ -2343,7 +2343,7 @@ ApplicationWindow {
                         { keys: ",", action: qsTr("Settings") },
                         { keys: "N / D", action: qsTr("New card or new deck") },
                         { keys: "I / E", action: qsTr("Import a file, or edit the deck file") },
-                        { keys: "Ctrl+Z", action: qsTr("Undo a card or deck edit") },
+                        { keys: "Ctrl+Z", action: qsTr("Undo a card or deck edit; Ctrl+Shift+Z redo") },
                         { keys: "Esc", action: qsTr("Close, or go back home") },
                         { keys: "Q", action: qsTr("Quit") }
                     ]
