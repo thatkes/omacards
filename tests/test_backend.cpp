@@ -4514,6 +4514,66 @@ void TestBackend::qmlDialogsKeepInputOnRejectedSubmit() {
     QCOMPARE(editQuestion->property("text").toString(), QStringLiteral("Kept question?"));
 }
 
+void TestBackend::qmlOverlaysFitMinimumWindow() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Test", &error));
+    QVERIFY(backend.createCard("Test", "Question?", "Answer", "basic", {}, &error));
+    backend.selectDeck("Test");
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->resize(window->minimumWidth(), window->minimumHeight());
+    QVERIFY(QTest::qWaitFor(
+        [&]() { return window->width() == window->minimumWidth() && window->height() == window->minimumHeight(); },
+        1000));
+
+    const auto sceneRect = [](QQuickItem *item) { return item->mapRectToScene(item->boundingRect()); };
+    const auto insideWindow = [&](QQuickItem *item) {
+        return sceneRect(item).intersected(QRectF(0, 0, window->width(), window->height())) == sceneRect(item);
+    };
+
+    // The help panel is capped to the window, its close affordance is outside
+    // the scroll area, and the last content line can be reached by scrolling.
+    window->setProperty("helpVisible", true);
+    QQuickItem *helpPanel = view.item(QStringLiteral("helpPanel"));
+    QQuickItem *helpScroll = view.item(QStringLiteral("helpScroll"));
+    QQuickItem *helpClose = view.item(QStringLiteral("helpCloseButton"));
+    QQuickItem *undoNote = view.item(QStringLiteral("helpUndoNote"));
+    QVERIFY(helpPanel && helpScroll && helpClose && undoNote);
+    QVERIFY(QTest::qWaitFor([&] { return helpPanel->isVisible() && helpScroll->height() > 0; }, 1000));
+    QVERIFY(QTest::qWaitFor([&] { return insideWindow(helpPanel) && insideWindow(helpClose); }, 1000));
+    QVERIFY(sceneRect(helpPanel).height() <= window->height() - 40 + 1.0);
+    const qreal contentHeight = helpScroll->property("contentHeight").toReal();
+    QVERIFY2(
+        contentHeight > helpScroll->height(),
+        qPrintable(QStringLiteral("help content %1 fits viewport %2").arg(contentHeight).arg(helpScroll->height())));
+    auto *contentItem = helpScroll->property("contentItem").value<QQuickItem *>();
+    QVERIFY(contentItem);
+    const QRectF noteInContent = undoNote->mapRectToItem(contentItem, undoNote->boundingRect());
+    QVERIFY(noteInContent.bottom() <= contentHeight + 1.0);
+
+    // The stats close control sits in a fixed footer below the scroll area.
+    window->setProperty("helpVisible", false);
+    QVERIFY(QMetaObject::invokeMethod(view.window, "openStats"));
+    QQuickItem *statsPanel = view.item(QStringLiteral("statsPanel"));
+    QQuickItem *statsScroll = view.item(QStringLiteral("statsScroll"));
+    QQuickItem *statsHint = view.item(QStringLiteral("statsCloseHint"));
+    QVERIFY(statsPanel && statsScroll && statsHint);
+    QVERIFY(QTest::qWaitFor(
+        [&] {
+            return statsHint->isVisible() && statsScroll->height() > 0 && insideWindow(statsPanel) &&
+                   insideWindow(statsHint);
+        },
+        1000));
+    QVERIFY(sceneRect(statsHint).top() >= sceneRect(statsScroll).bottom() - 1.0);
+}
+
 void TestBackend::qmlUndoShortcutsRespectKeyboardOwners() {
     QTemporaryDir dir;
     Backend backend(dir.path(), dir.filePath("state.db"));

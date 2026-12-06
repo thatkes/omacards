@@ -2292,93 +2292,122 @@ ApplicationWindow {
         }
 
         Rectangle {
+            objectName: "helpPanel"
             anchors.centerIn: parent
             width: Math.min(parent.width - 80, 540)
-            implicitHeight: helpColumn.implicitHeight + 56
+            height: Math.min(parent.height - 40, helpColumn.implicitHeight + 96)
             radius: win.clampedRadius(12)
             color: win.panel
             border.width: 1
             border.color: win.withAlpha(theme.accent, 0.5)
 
             ColumnLayout {
-                id: helpColumn
-                anchors.centerIn: parent
-                width: parent.width - 56
-                spacing: 12
+                anchors.fill: parent
+                anchors.margins: 24
+                spacing: 10
 
-                Label {
-                    text: qsTr("Keyboard")
-                    color: win.text
-                    font.pixelSize: 19
-                    font.weight: Font.DemiBold
-                }
+                RowLayout {
+                    Layout.fillWidth: true
 
-                Repeater {
-                    model: [
-                        { keys: "Space", action: qsTr("Start review, Reveal the Flashcard, or continue") },
-                        { keys: "↑ / ↓", action: qsTr("Scroll a long card, or Reveal at the end") },
-                        { keys: "1 / A / ←", action: qsTr("Again") },
-                        { keys: "2 / G / →", action: qsTr("Good") },
-                        { keys: "R / C", action: qsTr("Review or cram mode") },
-                        {
-                            keys: "[ / ]",
-                            action: qsTr("Open the Deck selector on Home or in the Study header, move the Candidate deck, commit with Enter or cancel with Escape"),
-                            objectName: "helpDeckSelectorKeysRow"
-                        },
-                        {
-                            keys: "",
-                            action: qsTr("Deck selector on Home or in the Study header: click to open, [ / ] moves the Candidate deck, Enter commits, Escape cancels"),
-                            objectName: "helpDeckSelectorRow"
-                        },
-                        {
-                            keys: "B",
-                            action: qsTr("Open the library; from Study it opens the Current Deck on the Flashcard, and B or Escape returns to Study"),
-                            objectName: "helpBrowseLibraryRow"
-                        },
-                        { keys: "J / K", action: qsTr("Scroll a long card, or move the library selection") },
-                        { keys: "Enter", action: qsTr("Edit the selected card in the library") },
-                        { keys: "Del", action: qsTr("Delete the selected card in the library") },
-                        { keys: "/", action: qsTr("Focus library search") },
-                        { keys: "S", action: qsTr("Stats for today and this session") },
-                        { keys: ",", action: qsTr("Settings") },
-                        { keys: "N / D", action: qsTr("New card or new deck") },
-                        { keys: "I / E", action: qsTr("Import a file, or edit the deck file") },
-                        { keys: "Ctrl+Z", action: qsTr("Undo a card or deck edit; Ctrl+Shift+Z redo") },
-                        { keys: "Esc", action: qsTr("Close, or go back home") },
-                        { keys: "Q", action: qsTr("Quit") }
-                    ]
+                    Label {
+                        text: qsTr("Keyboard")
+                        color: win.text
+                        font.pixelSize: 19
+                        font.weight: Font.DemiBold
+                    }
 
-                    RowLayout {
-                        objectName: modelData.objectName || ""
-                        Layout.fillWidth: true
-                        spacing: 20
+                    Item { Layout.fillWidth: true }
 
-                        Label {
-                            text: modelData.keys
-                            color: theme.accent
-                            font.pixelSize: 13
-                            font.family: "monospace"
-                            Layout.preferredWidth: 100
-                        }
-
-                        Label {
-                            objectName: modelData.objectName ? modelData.objectName + "Text" : ""
-                            text: modelData.action
-                            color: win.soft
-                            font.pixelSize: 13
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                        }
+                    LinkButton {
+                        objectName: "helpCloseButton"
+                        text: qsTr("Close (Esc)")
+                        onClicked: win.helpVisible = false
                     }
                 }
 
-                Label {
-                    Layout.topMargin: 4
+                ScrollView {
+                    id: helpScroll
+                    objectName: "helpScroll"
                     Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: qsTr("Review answers are not undoable, so a lapse cannot be erased by accident. Card and deck edits are.")
-                    color: win.muted
-                    font.pixelSize: 12
+                    Layout.fillHeight: true
+                    clip: true
+                    contentWidth: width
+                    contentHeight: helpColumn.implicitHeight
+
+                    ColumnLayout {
+                        id: helpColumn
+                        width: helpScroll.width
+                        spacing: 12
+
+                        Repeater {
+                            model: [
+                                { keys: "Space", action: qsTr("Start review, Reveal the Flashcard, or continue") },
+                                { keys: "↑ / ↓", action: qsTr("Scroll a long card, or Reveal at the end") },
+                                { keys: "1 / A / ←", action: qsTr("Again") },
+                                { keys: "2 / G / →", action: qsTr("Good") },
+                                { keys: "R / C", action: qsTr("Review or cram mode") },
+                                {
+                                    keys: "[ / ]",
+                                    action: qsTr("Open the Deck selector on Home or in the Study header, move the Candidate deck, commit with Enter or cancel with Escape"),
+                                    objectName: "helpDeckSelectorKeysRow"
+                                },
+                                {
+                                    keys: "",
+                                    action: qsTr("Deck selector on Home or in the Study header: click to open, [ / ] moves the Candidate deck, Enter commits, Escape cancels"),
+                                    objectName: "helpDeckSelectorRow"
+                                },
+                                {
+                                    keys: "B",
+                                    action: qsTr("Open the library; from Study it opens the Current Deck on the Flashcard, and B or Escape returns to Study"),
+                                    objectName: "helpBrowseLibraryRow"
+                                },
+                                { keys: "J / K", action: qsTr("Scroll a long card, or move the library selection") },
+                                { keys: "Enter", action: qsTr("Edit the selected card in the library") },
+                                { keys: "Del", action: qsTr("Delete the selected card in the library") },
+                                { keys: "/", action: qsTr("Focus library search") },
+                                { keys: "S", action: qsTr("Stats for today and this session") },
+                                { keys: ",", action: qsTr("Settings") },
+                                { keys: "N / D", action: qsTr("New card or new deck") },
+                                { keys: "I / E", action: qsTr("Import a file, or edit the deck file") },
+                                { keys: "Ctrl+Z", action: qsTr("Undo a card or deck edit; Ctrl+Shift+Z redo") },
+                                { keys: "Esc", action: qsTr("Close, or go back home") },
+                                { keys: "Q", action: qsTr("Quit") }
+                            ]
+
+                            RowLayout {
+                                objectName: modelData.objectName || ""
+                                Layout.fillWidth: true
+                                spacing: 20
+
+                                Label {
+                                    text: modelData.keys
+                                    color: theme.accent
+                                    font.pixelSize: 13
+                                    font.family: "monospace"
+                                    Layout.preferredWidth: 100
+                                }
+
+                                Label {
+                                    objectName: modelData.objectName ? modelData.objectName + "Text" : ""
+                                    text: modelData.action
+                                    color: win.soft
+                                    font.pixelSize: 13
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+
+                        Label {
+                            objectName: "helpUndoNote"
+                            Layout.topMargin: 4
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: qsTr("Review answers are not undoable, so a lapse cannot be erased by accident. Card and deck edits are.")
+                            color: win.muted
+                            font.pixelSize: 12
+                        }
+                    }
                 }
             }
         }
@@ -2395,9 +2424,10 @@ ApplicationWindow {
         }
 
         Rectangle {
+            objectName: "statsPanel"
             anchors.centerIn: parent
             width: Math.min(parent.width - 80, 720)
-            height: Math.min(parent.height - 80, Math.max(320, statsColumn.implicitHeight + 56))
+            height: Math.min(parent.height - 40, Math.max(320, statsColumn.implicitHeight + 96))
             radius: win.clampedRadius(12)
             color: win.panel
             border.width: 1
@@ -2408,6 +2438,7 @@ ApplicationWindow {
                 objectName: "statsScroll"
                 anchors.fill: parent
                 anchors.margins: 28
+                anchors.bottomMargin: 60
                 clip: true
                 contentWidth: width
                 contentHeight: statsColumn.implicitHeight
@@ -2469,12 +2500,30 @@ ApplicationWindow {
                         slices: win.forecastSlices
                     }
 
-                    Label {
-                        Layout.topMargin: 4
-                        text: qsTr("Press S or Esc to close")
-                        color: win.muted
-                        font.pixelSize: 11
-                    }
+                }
+            }
+
+            RowLayout {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 28
+                anchors.rightMargin: 28
+                anchors.bottomMargin: 18
+
+                Label {
+                    objectName: "statsCloseHint"
+                    text: qsTr("Press S or Esc to close")
+                    color: win.muted
+                    font.pixelSize: 11
+                }
+
+                Item { Layout.fillWidth: true }
+
+                LinkButton {
+                    objectName: "statsCloseButton"
+                    text: qsTr("Close (Esc)")
+                    onClicked: win.statsVisible = false
                 }
             }
         }
