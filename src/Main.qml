@@ -137,6 +137,7 @@ ApplicationWindow {
         }
         clearLibraryFilter()
         backend.selectDeck(name)
+        deckList.currentIndex = Math.max(0, win.deckIndex(name))
         cardIndex = 0
     }
 
@@ -145,6 +146,7 @@ ApplicationWindow {
             return
         clearLibraryFilter()
         backend.selectDeck(pendingLibraryDeck)
+        deckList.currentIndex = Math.max(0, win.deckIndex(pendingLibraryDeck))
         pendingLibraryDeck = ""
         cardIndex = 0
         deckSwitchDialog.close()
@@ -423,7 +425,25 @@ ApplicationWindow {
         border.width: primary ? 0 : 1
         border.color: danger ? withAlpha(theme.red, 0.6) : win.border
         opacity: enabled ? 1 : 0.4
+        activeFocusOnTab: enabled
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.description: hint.length > 0 ? qsTr("Shortcut %1").arg(hint) : ""
+        Accessible.onPressAction: control.clicked()
+        Keys.onReturnPressed: control.clicked()
+        Keys.onEnterPressed: control.clicked()
+        Keys.onSpacePressed: control.clicked()
         Behavior on color { ColorAnimation { duration: 90 } }
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: parent.radius + 3
+            color: "transparent"
+            border.width: 2
+            border.color: win.withAlpha(theme.accent, 0.9)
+            visible: control.activeFocus
+        }
 
         RowLayout {
             id: buttonRow
@@ -747,16 +767,25 @@ ApplicationWindow {
     }
 
     component LinkButton: Label {
+        id: link
         signal clicked()
-        color: hover.hovered ? theme.accent : muted
+        color: hover.hovered || activeFocus ? theme.accent : muted
         font.pixelSize: 12
         font.family: "monospace"
+        font.underline: activeFocus
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Link
+        Accessible.name: text
+        Accessible.onPressAction: link.clicked()
+        Keys.onReturnPressed: link.clicked()
+        Keys.onEnterPressed: link.clicked()
+        Keys.onSpacePressed: link.clicked()
 
         HoverHandler { id: hover }
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: parent.clicked()
+            onClicked: link.clicked()
         }
     }
 
@@ -788,6 +817,9 @@ ApplicationWindow {
 
     component InputField: TextField {
         color: win.text
+        activeFocusOnTab: true
+        Accessible.role: Accessible.EditableText
+        Accessible.name: placeholderText.length > 0 ? placeholderText : qsTr("Text input")
         placeholderTextColor: win.muted
         selectionColor: win.withAlpha(theme.accent, 0.35)
         selectedTextColor: win.text
@@ -1260,6 +1292,7 @@ ApplicationWindow {
                                 }
 
                                 LinkButton {
+                                    objectName: "homeSettingsLink"
                                     text: qsTr("Settings (,)")
                                     onClicked: win.openSettings()
                                 }
@@ -1690,6 +1723,28 @@ ApplicationWindow {
                                             clip: true
                                             spacing: 6
                                             model: backend.deckList
+                                            activeFocusOnTab: true
+                                            currentIndex: Math.max(0, win.deckIndex(backend.currentDeck))
+                                            Accessible.role: Accessible.List
+                                            Accessible.name: qsTr("Decks")
+                                            Keys.onDownPressed: function(event) {
+                                                if (currentIndex < count - 1)
+                                                    currentIndex += 1
+                                                event.accepted = true
+                                            }
+                                            Keys.onUpPressed: function(event) {
+                                                if (currentIndex > 0)
+                                                    currentIndex -= 1
+                                                event.accepted = true
+                                            }
+                                            Keys.onReturnPressed: {
+                                                if (currentIndex >= 0 && currentIndex < backend.deckList.length)
+                                                    win.requestDeckSwitch(backend.deckList[currentIndex].name)
+                                            }
+                                            Keys.onEnterPressed: {
+                                                if (currentIndex >= 0 && currentIndex < backend.deckList.length)
+                                                    win.requestDeckSwitch(backend.deckList[currentIndex].name)
+                                            }
                                             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
                                             delegate: Rectangle {
@@ -1701,8 +1756,10 @@ ApplicationWindow {
                                                 color: modelData.isCurrent
                                                        ? win.withAlpha(theme.accent, 0.14)
                                                        : hover.hovered ? win.raised : "transparent"
-                                                border.width: modelData.isCurrent ? 1 : 0
-                                                border.color: win.withAlpha(theme.accent, 0.5)
+                                                border.width: modelData.isCurrent
+                                                              || (deckList.activeFocus && deckList.currentIndex === index) ? 1 : 0
+                                                border.color: modelData.isCurrent ? win.withAlpha(theme.accent, 0.5)
+                                                                                  : theme.accent
 
                                                 Rectangle {
                                                     anchors.left: parent.left
@@ -1894,6 +1951,8 @@ ApplicationWindow {
                                             clip: true
                                             spacing: 6
                                             model: backend.cardList
+                                            Accessible.role: Accessible.List
+                                            Accessible.name: qsTr("Cards")
                                             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                                             currentIndex: win.cardIndex
 
