@@ -20,6 +20,7 @@ private slots:
     void qmlStudyAllDueButtonShowsStateAndPosition();
     void qmlStudyAllDueStartsFreshAcrossDecks();
     void qmlDeckSelectorShowsCurrentDeckAndCounts();
+    void qmlHomeFooterUsesCurrentDeckCardCount();
     void qmlDeckCycleKeysWrapAndAreScoped();
     void qmlDeckPickerClickCommitsAndLongNamesElideViaVisibleRow();
     void qmlLeavingScreenCancelsDeckPickerLikeEscape();
