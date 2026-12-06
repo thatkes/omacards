@@ -20,8 +20,8 @@ First tagged release.
   in a SQLite sidecar at `~/.local/share/omacards/state.db`.
 - The library searches questions, answers and tags, and card and deck edits are
   undoable.
-- Import accepts CSV, TSV and Anki `.apkg` files, including Cloze notes and
-  referenced media.
+- Import accepts CSV, TSV and Anki `.apkg` files, including Cloze notes,
+  template-selected fields and referenced images.
 - Math in `\(...\)` or `$$...$$` renders to a cached SVG when a TeX toolchain is
   available; the SVG is recolored for the active Omarchy theme.
 - The window follows the active Omarchy theme and keyboard shortcuts cover the
@@ -41,6 +41,9 @@ First tagged release.
 - A Cloze marker that contains LaTeX braces, such as `{{c1::\(\frac{a}{b}\)}}`,
   does not register as Cloze.
 - Import adds cards; it does not update existing cards in place.
+- An `.apkg` note imports only its first card template; reverse templates are
+  not expanded into extra cards.
+- Anki audio is not played; `[sound:...]` markers are dropped on import.
 - Undo covers GUI edits and imports only, not CLI writes.
 - Without a TeX toolchain, math falls back to Unicode.
 
