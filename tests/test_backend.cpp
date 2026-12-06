@@ -4885,6 +4885,69 @@ void TestBackend::qmlKeyboardControlsAndDeckList() {
     QVERIFY(QTest::qWaitFor([&] { return window->activeFocusItem() != handler; }, 1000));
 }
 
+void TestBackend::importReportsCountsAndKeepsDialogOnFailure() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Target", &error));
+    QVERIFY(backend.createCard("Target", "existing", "card", "basic", {}, &error));
+    backend.selectDeck("Target");
+
+    const QString csv = dir.filePath(QStringLiteral("cards.csv"));
+    {
+        QFile file(csv);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+        file.write("question,answer,tags\nWhat is 2+2?,4,math\nNo answer here,,\nOnly one column\n");
+    }
+    QVERIFY(backend.importFrom(csv, "Target"));
+    const QVariantMap summary = backend.lastImport();
+    QCOMPARE(summary.value("imported").toInt(), 1);
+    QCOMPARE(summary.value("skipped").toInt(), 2);
+    QCOMPARE(summary.value("failed").toInt(), 0);
+    QCOMPARE(summary.value("deck").toString(), QStringLiteral("Target"));
+    QCOMPARE(summary.value("file").toString(), QStringLiteral("cards.csv"));
+    QCOMPARE(summary.value("problems").toStringList().size(), 2);
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QVERIFY(window->findChild<QObject *>(QStringLiteral("importFilePicker")));
+
+    QObject *dialog = window->findChild<QObject *>(QStringLiteral("importDialog"));
+    QVERIFY(dialog);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+    QVERIFY(QTest::qWaitFor([&] { return dialog->property("opened").toBool(); }, 1000));
+    QVERIFY(view.item(QStringLiteral("importDeckCombo")));
+    QVERIFY(view.item(QStringLiteral("importBrowseButton")));
+    QVERIFY(view.item(QStringLiteral("importFormatHelp")));
+
+    // A failed import keeps the dialog and the chosen path, and says why.
+    QQuickItem *pathField = view.item(QStringLiteral("importPathField"));
+    QQuickItem *submit = view.item(QStringLiteral("importSubmitButton"));
+    QQuickItem *failure = view.item(QStringLiteral("importError"));
+    QQuickItem *summaryLabel = view.item(QStringLiteral("importSummary"));
+    QVERIFY(pathField && submit && failure && summaryLabel);
+    const QString missing = dir.filePath(QStringLiteral("missing.csv"));
+    pathField->setProperty("text", missing);
+    QVERIFY(QMetaObject::invokeMethod(submit, "clicked"));
+    QVERIFY(QTest::qWaitFor([&] { return failure->isVisible(); }, 1000));
+    QCOMPARE(pathField->property("text").toString(), missing);
+    QCOMPARE(backend.lastImport().value("failed").toInt(), 1);
+    QVERIFY(dialog->property("opened").toBool());
+
+    // A successful import reports counts and keeps the dialog open.
+    pathField->setProperty("text", csv);
+    QVERIFY(QMetaObject::invokeMethod(submit, "clicked"));
+    QVERIFY(QTest::qWaitFor([&] { return summaryLabel->isVisible(); }, 1000));
+    QVERIFY(summaryLabel->property("text").toString().contains(QStringLiteral("Imported 1")));
+    QVERIFY(dialog->property("opened").toBool());
+    QCOMPARE(backend.lastImport().value("imported").toInt(), 1);
+    QCOMPARE(backend.lastImport().value("skipped").toInt(), 2);
+}
+
 void TestBackend::qmlUndoShortcutsRespectKeyboardOwners() {
     QTemporaryDir dir;
     Backend backend(dir.path(), dir.filePath("state.db"));

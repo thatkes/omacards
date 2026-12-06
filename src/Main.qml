@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 // Main.qml map. Names, not line numbers, so this stays true after edits.
@@ -3094,13 +3095,27 @@ ApplicationWindow {
         }
     }
 
+    FileDialog {
+        id: importFilePicker
+        objectName: "importFilePicker"
+        title: qsTr("Choose a file to import")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [qsTr("Importable files (*.apkg *.csv *.tsv *.txt)"), qsTr("Anki packages (*.apkg)"),
+            qsTr("CSV, TSV and text (*.csv *.tsv *.txt)")]
+        onAccepted: importDialog.choosePath(selectedFile)
+    }
+
     Dialog {
         id: importDialog
         objectName: "importDialog"
+        // The file picker uses the platform dialog, which reaches the desktop
+        // portal on portal-backed systems.
         property string errorText: ""
+        property string summary: ""
+        property string summaryProblems: ""
         modal: true
         anchors.centerIn: parent
-        width: Math.min(540, win.width - 40)
+        width: Math.min(560, win.width - 40)
         padding: 24
         closePolicy: Popup.CloseOnEscape
         background: Rectangle {
@@ -3109,6 +3124,15 @@ ApplicationWindow {
             border.width: 1
             border.color: win.border
         }
+        function choosePath(url) {
+            const text = url.toString()
+            importPathField.text = text.startsWith("file://") ? decodeURIComponent(text.substring(7)) : text
+        }
+        function targetDeck() {
+            const index = importDeckCombo.currentIndex
+            return index >= 0 && index < backend.deckList.length
+                   ? backend.deckList[index].name : backend.currentDeck
+        }
         function submit() {
             const path = importPathField.text.trim()
             if (path.length === 0) {
@@ -3116,13 +3140,22 @@ ApplicationWindow {
                 return
             }
             errorText = ""
-            if (!backend.importFrom(path, backend.currentDeck))
+            summary = ""
+            summaryProblems = ""
+            if (!backend.importFrom(path, targetDeck()))
                 return
+            const info = backend.lastImport
+            summary = qsTr("Imported %1 · skipped %2 · failed %3")
+                      .arg(info.imported).arg(info.skipped).arg(info.failed)
+            const problems = info.problems || []
+            summaryProblems = problems.join("\n")
             importPathField.text = ""
-            close()
         }
         onOpened: {
             errorText = ""
+            summary = ""
+            summaryProblems = ""
+            importDeckCombo.currentIndex = Math.max(0, win.deckIndex(backend.currentDeck))
             importPathField.forceActiveFocus()
         }
         onClosed: keyHandler.forceActiveFocus()
@@ -3145,20 +3178,53 @@ ApplicationWindow {
                 font.weight: Font.DemiBold
             }
 
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Label {
+                    text: qsTr("Import into")
+                    color: win.muted
+                    font.pixelSize: 12
+                }
+
+                ComboBox {
+                    id: importDeckCombo
+                    objectName: "importDeckCombo"
+                    Layout.fillWidth: true
+                    model: backend.deckList
+                    textRole: "name"
+                    currentIndex: Math.max(0, win.deckIndex(backend.currentDeck))
+                }
+            }
+
             Label {
+                objectName: "importFormatHelp"
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: qsTr("Anki .apkg, CSV or TSV into %1.").arg(backend.currentDeck)
+                text: qsTr("Import .apkg, .csv, .tsv or .txt. CSV/TSV rows are question, answer, then optional comma-separated tags, in UTF-8; rows without a question or answer are skipped. .apkg needs the unzip command.")
                 color: win.muted
                 font.pixelSize: 12
             }
 
-            InputField {
-                id: importPathField
-                objectName: "importPathField"
+            RowLayout {
                 Layout.fillWidth: true
-                placeholderText: qsTr("Path to .apkg, .csv or .tsv")
-                onAccepted: importDialog.submit()
+                spacing: 10
+
+                InputField {
+                    id: importPathField
+                    objectName: "importPathField"
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("Path to .apkg, .csv or .tsv")
+                    onAccepted: importDialog.submit()
+                }
+
+                ActionButton {
+                    objectName: "importBrowseButton"
+                    compact: true
+                    label: qsTr("Browse…")
+                    onClicked: importFilePicker.open()
+                }
             }
 
             Label {
@@ -3171,11 +3237,32 @@ ApplicationWindow {
                 font.pixelSize: 12
             }
 
+            Label {
+                objectName: "importSummary"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: importDialog.summary.length > 0
+                text: importDialog.summary
+                color: theme.green
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+
+            Label {
+                objectName: "importSummaryProblems"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: importDialog.summaryProblems.length > 0
+                text: importDialog.summaryProblems
+                color: win.muted
+                font.pixelSize: 11
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
                 ActionButton {
-                    label: qsTr("Cancel")
+                    label: importDialog.summary.length > 0 ? qsTr("Close") : qsTr("Cancel")
                     onClicked: importDialog.close()
                 }
                 ActionButton {
