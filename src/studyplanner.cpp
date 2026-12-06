@@ -195,6 +195,16 @@ int StudyPlanner::deckNew(int deckIndex) const {
     return availability().newPerDeck.value(deckIndex);
 }
 
+int StudyPlanner::scheduledDueCount(const QString &deckName) const {
+    return availability(deckName).due.size();
+}
+
+int StudyPlanner::deckScheduledDue(int deckIndex) const {
+    if (deckIndex < 0)
+        return 0;
+    return availability().duePerDeck.value(deckIndex);
+}
+
 int StudyPlanner::deckScheduled(int deckIndex) const {
     const QVector<Deck> &allDecks = decks();
     if (deckIndex < 0 || deckIndex >= allDecks.size())

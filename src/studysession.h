@@ -61,6 +61,9 @@ public:
     bool showingAnswer() const { return m_showingAnswer; }
     bool hasCard() const { return !m_currentId.isEmpty(); }
     int dueCount() const { return m_dueCount; }
+    // Due Review cards in this session's deck scope, including Pending repeats
+    // and excluding New cards. The Study header labels this count.
+    int scheduledDueCount() const { return m_scheduledDueCount; }
     int reviewed() const { return m_reviewed; }
     int good() const { return m_good; }
     int currentLeitnerBox() const { return m_progression.currentLeitnerBox(); }
@@ -104,6 +107,7 @@ private:
     MathRenderer m_math;
     qint64 m_repeatDelayMs;
     int m_dueCount = 0;
+    int m_scheduledDueCount = 0;
     int m_reviewed = 0;
     int m_good = 0;
     StudyMode m_mode = StudyMode::Review;

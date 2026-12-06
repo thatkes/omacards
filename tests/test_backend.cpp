@@ -927,7 +927,9 @@ void TestBackend::qmlStudyAllDueButtonShowsStateAndPosition() {
         }
         return static_cast<QQuickItem *>(nullptr);
     };
-    QQuickItem *startReview = actionWithLabel(QStringLiteral("Start review"));
+    // The work is in another Deck, so this Deck's primary action offers
+    // "Review anyway" rather than claiming scheduled work in Alpha.
+    QQuickItem *startReview = actionWithLabel(QStringLiteral("Review anyway"));
     QQuickItem *cram = actionWithLabel(QStringLiteral("Cram"));
     QVERIFY(startReview && cram);
     QVERIFY(startReview->x() < button->x());
@@ -2914,7 +2916,7 @@ void TestBackend::perDeckAllowanceSpendsOnlyRatedDeck() {
     auto *window = qobject_cast<QQuickWindow *>(view.window);
     QVERIFY(window);
     QVERIFY(QTest::qWaitForWindowExposed(window));
-    QCOMPARE(homeStatValue(view, QStringLiteral("New left today")), QStringLiteral("1"));
+    QCOMPARE(homeStatValue(view, QStringLiteral("New (this deck)")), QStringLiteral("1"));
 }
 
 void TestBackend::qmlReviewActionAddsSessionOnlyNewCards() {
@@ -4572,6 +4574,79 @@ void TestBackend::qmlOverlaysFitMinimumWindow() {
         },
         1000));
     QVERIFY(sceneRect(statsHint).top() >= sceneRect(statsScroll).bottom() - 1.0);
+}
+
+void TestBackend::qmlCountScopesSeparateDeckDueAndNew() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Scheduled", &error));
+    QVERIFY(backend.createCard("Scheduled", "due", "A", "basic", {}, &error));
+    QVERIFY(backend.createCard("Scheduled", "fresh one", "A", "basic", {}, &error));
+    QVERIFY(backend.createCard("Scheduled", "fresh two", "A", "basic", {}, &error));
+    QVERIFY(backend.createDeck("Fresh", &error));
+    QVERIFY(backend.createCard("Fresh", "fresh only", "A", "basic", {}, &error));
+
+    // One Scheduled card is already in Review and due; the other two are New.
+    const Card *dueCard = nullptr;
+    for (const Deck &deck : backend.allDecks())
+        for (const Card &card : deck.cards)
+            if (card.question == "due")
+                dueCard = &card;
+    QVERIFY(dueCard);
+    FsrsState state;
+    state.due = QDateTime::currentMSecsSinceEpoch() - 1000;
+    state.lastReview = QDateTime::currentMSecsSinceEpoch() - 86400000;
+    state.reps = 2;
+    state.stability = 2.0;
+    state.difficulty = 5.0;
+    backend.store().save(dueCard->id, DeckIO::contentHash(*dueCard), state);
+    backend.refresh();
+    backend.selectDeck("Scheduled");
+
+    QCOMPARE(backend.deckScheduledDue(), 1);
+    QCOMPARE(backend.deckNew(), 2);
+    QCOMPARE(backend.deckDue(), 3); // legacy property still counts New too
+    QCOMPARE(backend.allScheduledDue(), 1);
+    QCOMPARE(backend.sessionScheduledDue(), 1);
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    QVariant detail;
+    QVERIFY(QMetaObject::invokeMethod(view.window, "heroDetail", Q_RETURN_ARG(QVariant, detail)));
+    QVERIFY2(detail.toString().contains(QStringLiteral("1 due in Scheduled")), qPrintable(detail.toString()));
+    QVariant title;
+    QVERIFY(QMetaObject::invokeMethod(view.window, "heroTitle", Q_RETURN_ARG(QVariant, title)));
+    QCOMPARE(title.toString(), QStringLiteral("Time to review."));
+
+    // The Study header counts scheduled due for the session scope; the two
+    // New cards are not shown as due.
+    QVERIFY(QMetaObject::invokeMethod(view.window, "startStudy", Q_ARG(QVariant, QStringLiteral("review"))));
+    QVERIFY(waitForScreen(view, QStringLiteral("study")));
+    QQuickItem *header = view.item(QStringLiteral("cramLeitnerBoxLabel"));
+    QVERIFY(header);
+    QVERIFY(QTest::qWaitFor(
+        [&] { return header->property("text").toString().contains(QStringLiteral("REVIEW · 1 DUE")); }, 1000));
+
+    // A deck with only New cards is described as New; its session has no
+    // scheduled due, so the header says zero rather than counting the New card.
+    backend.selectDeck("Fresh");
+    QCOMPARE(backend.deckScheduledDue(), 0);
+    QCOMPARE(backend.deckNew(), 1);
+    QVERIFY(QMetaObject::invokeMethod(view.window, "heroDetail", Q_RETURN_ARG(QVariant, detail)));
+    QCOMPARE(detail.toString(), QStringLiteral("One new card left today in Fresh."));
+    QVERIFY(QTest::qWaitFor(
+        [&] { return header->property("text").toString().contains(QStringLiteral("REVIEW · 0 DUE")); }, 1000));
+
+    // The all-decks session reports the all-decks scheduled count.
+    backend.startAllDue();
+    QVERIFY(QTest::qWaitFor(
+        [&] { return header->property("text").toString().contains(QStringLiteral("REVIEW · 1 DUE")); }, 1000));
 }
 
 void TestBackend::qmlUndoShortcutsRespectKeyboardOwners() {

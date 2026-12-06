@@ -34,6 +34,11 @@ class Backend : public QObject {
     Q_PROPERTY(QString reviewButtonLabel READ reviewButtonLabel NOTIFY reviewActionChanged)
     Q_PROPERTY(int deckDue READ deckDue NOTIFY dueCountChanged)
     Q_PROPERTY(int deckNew READ deckNew NOTIFY dueCountChanged)
+    // New cards are reported only by deckNew/newCount; these count scheduled
+    // Review cards, for the Current Deck and for the live session's scope.
+    Q_PROPERTY(int deckScheduledDue READ deckScheduledDue NOTIFY dueCountChanged)
+    Q_PROPERTY(int sessionScheduledDue READ sessionScheduledDue NOTIFY dueCountChanged)
+    Q_PROPERTY(int allScheduledDue READ allScheduledDue NOTIFY dueCountChanged)
     Q_PROPERTY(int deckScheduled READ deckScheduled NOTIFY decksChanged)
     Q_PROPERTY(int streak READ streak NOTIFY dueCountChanged)
     Q_PROPERTY(QVariantList deckList READ deckSummaries NOTIFY decksChanged)
@@ -102,6 +107,9 @@ public:
     QString reviewButtonLabel() const;
     int deckDue() const { return m_planner.deckDue(m_deckRepo.deckIndex(m_currentDeck)); }
     int deckNew() const { return m_planner.deckNew(m_deckRepo.deckIndex(m_currentDeck)); }
+    int deckScheduledDue() const { return m_planner.deckScheduledDue(m_deckRepo.deckIndex(m_currentDeck)); }
+    int sessionScheduledDue() const { return m_session.scheduledDueCount(); }
+    int allScheduledDue() const { return m_planner.scheduledDueCount(); }
     // Whole-Deck count of cards already in review (reps > 0), not due now and
     // not the search-filtered list.
     int deckScheduled() const { return m_planner.deckScheduled(m_deckRepo.deckIndex(m_currentDeck)); }
