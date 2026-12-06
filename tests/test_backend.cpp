@@ -1093,6 +1093,46 @@ void TestBackend::qmlDeckSelectorShowsCurrentDeckAndCounts() {
     QVERIFY2(studyText.contains("2 cards"), qPrintable(studyText));
 }
 
+void TestBackend::qmlHomeFooterUsesCurrentDeckCardCount() {
+    // No decks: the footer keeps its empty-collection prompt.
+    {
+        QTemporaryDir emptyDir;
+        Backend empty(emptyDir.path(), emptyDir.filePath("state.db"));
+        QString error;
+        QVERIFY(empty.initialize(&error));
+        MainWindowHarness emptyView(empty);
+        QVERIFY(emptyView.window);
+        auto *emptyWindow = qobject_cast<QQuickWindow *>(emptyView.window);
+        QVERIFY(emptyWindow);
+        QVERIFY(QTest::qWaitForWindowExposed(emptyWindow));
+        QQuickItem *emptyFooter = emptyView.item(QStringLiteral("homeFooterSummary"));
+        QVERIFY(emptyFooter);
+        QCOMPARE(emptyFooter->property("text").toString(), QString("No decks yet"));
+    }
+
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    prepareSelectorDecks(backend, &error);
+    // Alpha holds 2 of the 3 cards, so the collection total would read 3.
+    QCOMPARE(backend.currentDeck(), QStringLiteral("Alpha"));
+    QCOMPARE(backend.totalCards(), 3);
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    QQuickItem *footer = view.item(QStringLiteral("homeFooterSummary"));
+    QVERIFY(footer);
+    const QString text = footer->property("text").toString();
+    QVERIFY2(text.contains("Alpha"), qPrintable(text));
+    QVERIFY2(text.contains("2 cards"), qPrintable(text));
+    QVERIFY2(!text.contains("3 cards"), qPrintable(text));
+}
+
 void TestBackend::qmlDeckCycleKeysWrapAndAreScoped() {
     QTemporaryDir dir;
     Backend backend(dir.path(), dir.filePath("state.db"));

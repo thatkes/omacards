@@ -361,6 +361,13 @@ ApplicationWindow {
             .arg(entry.name).arg(entry.cards).arg(entry.due)
     }
 
+    // The footer describes the Current Deck, so it reads that deck's card
+    // count from the same summaries as the selector, not the collection total.
+    function currentDeckCards() {
+        const entry = backend.deckSelector[win.deckIndex(backend.currentDeck)]
+        return entry ? entry.cards : 0
+    }
+
     component ActionButton: Rectangle {
         id: control
         property string label
@@ -1179,8 +1186,10 @@ ApplicationWindow {
                                 spacing: 16
 
                                 Label {
+                                    objectName: "homeFooterSummary"
                                     text: backend.currentDeck.length > 0
-                                          ? qsTr("%1 · %2 cards").arg(backend.currentDeck).arg(backend.totalCards)
+                                          ? qsTr("%1 · %2 cards").arg(backend.currentDeck)
+                                                .arg(win.currentDeckCards())
                                           : qsTr("No decks yet")
                                     color: win.muted
                                     font.pixelSize: 12
