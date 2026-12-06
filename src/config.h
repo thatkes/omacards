@@ -10,6 +10,10 @@
 // optional environment overrides here too, so a literal changed in one path
 // cannot silently diverge from the others.
 namespace Config {
+// The one compiled-in version. A release bump also changes pkgver in
+// pkgbuild/PKGBUILD; no check can read both, so update them together.
+inline constexpr char kVersion[] = "1.0.0";
+
 inline constexpr int kDefaultNewPerDay = 20;
 inline constexpr int kMinNewPerDay = 0;
 inline constexpr int kMaxNewPerDay = 9999;

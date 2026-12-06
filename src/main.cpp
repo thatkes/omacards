@@ -1,6 +1,7 @@
 // omacards — keyboard-first flashcards for Omarchy.
 #include "backend.h"
 #include "cli.h"
+#include "config.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -38,7 +39,7 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
 
     app.setApplicationName("omacards");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(QString::fromLatin1(Config::kVersion));
     app.setOrganizationName("omarchy");
     app.setDesktopFileName("omacards");
     app.setWindowIcon(QIcon::fromTheme("omacards"));

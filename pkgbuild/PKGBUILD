@@ -1,10 +1,11 @@
 # Canonical install: ./bin/install from the repository root. It builds and
-# installs this package, covering the omacards binary and the agent skill.
-# `omacards skill install` is an alternative that refreshes only the skill.
+# installs this package: the omacards binary, launcher entry and icon.
+# `omacards skill install` adds the agent skill to the current user's HOME.
 pkgname=omacards
-pkgver=0.1.0
+pkgver=1.0.0
 pkgrel=1
 pkgdesc='Keyboard-first flashcards with FSRS review and endless cram for Omarchy'
+url="https://github.com/thatkes/omacards"
 arch=('x86_64' 'aarch64')
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'xdg-desktop-portal')
@@ -26,11 +27,12 @@ build() {
 
 package() {
   cd "$startdir/.."
+  # Write only into $pkgdir. A system package must not touch the HOME of the
+  # user running makepkg. The agent skill is embedded in the binary as a Qt
+  # resource, so `omacards skill install` copies it to the real user's HOME
+  # after install.
   install -Dm755 build/omacards "$pkgdir/usr/bin/omacards"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$startdir/omacards.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/omacards.svg"
   install -Dm644 "$startdir/omacards.desktop" "$pkgdir/usr/share/applications/omacards.desktop"
-  # Match Cli::skillTargetPath(): a source install writes the same generated
-  # copy that `omacards skill install` would place in the installing user's HOME.
-  install -Dm644 src/skill/SKILL.md "$HOME/.agents/skills/omacards/SKILL.md"
 }

@@ -3,8 +3,11 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$ROOT"
 
-# Replay package() with an isolated HOME and pkgdir. Lint runs before build in
-# CI, so this must not need the compiled binary or a real user's skill copy.
+# Replay package() with an isolated HOME and pkgdir. A system package must
+# install only into $pkgdir: writing the agent skill into the building user's
+# HOME was a v1.0 release blocker. The skill travels inside the binary as a Qt
+# resource, so `omacards skill install` writes it to the user's HOME instead.
+# Lint runs before build in CI, so this must not need the compiled binary.
 # PKGBUILD is a bash file: its arch=(...) arrays make dash (CI's /bin/sh) fail
 # to parse it, so name bash explicitly instead of relying on /bin/sh.
 tmp="$(mktemp -d)"
@@ -13,10 +16,9 @@ trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 home="$tmp/home"
 pkgdir="$tmp/pkgdir"
 root="$tmp/repo"
-mkdir -p "$home" "$pkgdir" "$root/pkgbuild" "$root/src/skill" "$root/build"
+mkdir -p "$home" "$pkgdir" "$root/pkgbuild" "$root/build"
 cp pkgbuild/PKGBUILD "$root/pkgbuild/PKGBUILD"
 cp pkgbuild/omacards.svg pkgbuild/omacards.desktop "$root/pkgbuild/"
-cp src/skill/SKILL.md "$root/src/skill/SKILL.md"
 cp LICENSE "$root/LICENSE"
 : > "$root/build/omacards"
 chmod +x "$root/build/omacards"
@@ -24,13 +26,20 @@ chmod +x "$root/build/omacards"
 HOME="$home" startdir="$root/pkgbuild" pkgdir="$pkgdir" pkgname=omacards \
     bash -ec '. "$startdir/PKGBUILD"; package'
 
-installed="$home/.agents/skills/omacards/SKILL.md"
-if [ ! -f "$installed" ]; then
-    printf 'Package install did not create %s\n' "$installed" >&2
+stray="$(find "$home" -mindepth 1 -print -quit)"
+if [ -n "$stray" ]; then
+    printf 'Package install wrote into HOME: %s\n' "$stray" >&2
     exit 1
 fi
-if ! cmp -s src/skill/SKILL.md "$installed"; then
-    printf 'Packaged skill differs from src/skill/SKILL.md\n' >&2
-    exit 1
-fi
-printf 'Package install placed the agent skill at the CLI target path\n'
+
+for path in usr/bin/omacards \
+            usr/share/licenses/omacards/LICENSE \
+            usr/share/icons/hicolor/scalable/apps/omacards.svg \
+            usr/share/applications/omacards.desktop; do
+    if [ ! -f "$pkgdir/$path" ]; then
+        printf 'Package install did not create %s\n' "$path" >&2
+        exit 1
+    fi
+done
+
+printf 'Package install stays inside pkgdir; HOME is untouched\n'

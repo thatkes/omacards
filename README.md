@@ -16,18 +16,22 @@ Deck content lives in plain text files under `~/.local/share/omacards/decks/`, s
 ## Install
 
 From a checkout, `./bin/install` is the one command to install omacards. It
-builds the package and installs the `omacards` binary and the agent skill at
-`~/.agents/skills/omacards/SKILL.md`.
+builds the package and installs the `omacards` binary, launcher entry and icon.
 
 ```sh
-./bin/install   # makepkg -fsi: binary, agent skill, launcher entry and icon
+./bin/install   # makepkg -fsi: binary, launcher entry and icon
 ```
 
+Then run `omacards skill install` to add the agent skill at
+`~/.agents/skills/omacards/SKILL.md`. The skill is embedded in the binary, so
+the same command works for a packaged install.
+
 `./bin/build` and `./bin/test` are for development without installing; they
-build to `build/omacards` and run the offscreen Qt Test suite. `omacards skill
-install` is the alternative for refreshing only the skill after you edit its
-source. The `omarchy pkg add` and `sudo pacman -S` commands in the LaTeX math
-section install optional math dependencies, not omacards.
+build to `build/omacards` and run the offscreen Qt Test suite. `./bin/link`
+builds a development checkout and registers the command, launcher entry, icon
+and agent skill in `~/.local`. The `omarchy pkg add` and `sudo pacman -S`
+commands in the LaTeX math section install optional math dependencies, not
+omacards.
 
 `bin/test` runs `bin/check-scaling` before the Qt suites. It writes a synthetic
 Deck at 2000 and 8000 Cards, times `check --json` and `decks --json`, and fails
@@ -231,7 +235,7 @@ omacards use-deck <deck> [--json]
 omacards warm [--deck <deck>] [--json]
 ```
 
-To refresh only the skill, use the alternative `omacards skill install`; the canonical install already places it at `~/.agents/skills/omacards/SKILL.md`. Set `OMACARDS_DECKS_DIR` and `OMACARDS_STATE_DB` to isolate data for tests or scripts.
+To add or refresh the skill, run `omacards skill install`; it writes the copy embedded in the binary to `~/.agents/skills/omacards/SKILL.md`, for both packaged and source installs. Set `OMACARDS_DECKS_DIR` and `OMACARDS_STATE_DB` to isolate data for tests or scripts.
 
 Deck-writing commands (`add-deck`, `add-cards`, `add-card`, `import`, `edit-card` and `delete-card`) reload the file they just wrote and run the same deck checks as `check`. If a write would introduce an Error, the previous file is restored (or a newly created deck is removed), no history entry is recorded, and the command exits 1 with an Error that includes a fix hint. Warnings, such as duplicate questions or unsupported math macros, do not block a write, and decks that already contain Deck issues can still be edited.
 
