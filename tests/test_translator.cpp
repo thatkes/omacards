@@ -366,6 +366,35 @@ void TestTranslator::translateCatalogFallbackChain() {
     QCOMPARE(translator.translate("Main", "Items", nullptr, 5), QString("muitos itens BR"));
 }
 
+void TestTranslator::contextAndDisambiguationPrecedeSource() {
+    LocaleGuard locale;
+    ScopedEnv omarchy("OMARCHY_PATH");
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVERIFY(writeFile(dir.filePath("language"), "fr\n"));
+    QVERIFY(writeFile(dir.filePath("fr.json"), R"json({
+        "New card": "Nouvelle fiche",
+        "Main::New card": "Nouvelle fiche (contexte)",
+        "Main::library action::New card": "Nouvelle fiche (bouton)",
+        "Main::editor dialog title::New card": "Nouvelle fiche (titre)",
+        "Main::Items": {"one": "un element", "other": "%n elements"}
+    })json"));
+
+    Translator translator(dir.filePath("language"), dir.path());
+
+    // The most specific key wins, so two senses of one English string differ.
+    QCOMPARE(translator.translate("Main", "New card", "library action"), QString("Nouvelle fiche (bouton)"));
+    QCOMPARE(translator.translate("Main", "New card", "editor dialog title"), QString("Nouvelle fiche (titre)"));
+    // An unknown sense falls back to the context key, an unknown context to the
+    // plain key.
+    QCOMPARE(translator.translate("Main", "New card", "missing sense"), QString("Nouvelle fiche (contexte)"));
+    QCOMPARE(translator.translate("Other", "New card", "library action"), QString("Nouvelle fiche"));
+    // Plural forms still resolve through a scoped key.
+    QCOMPARE(translator.translate("Main", "Items", nullptr, 1), QString("un element"));
+    QCOMPARE(translator.translate("Main", "Items", nullptr, 3), QString("%n elements"));
+}
+
 void TestTranslator::translatePluralFallsBackToOther() {
     LocaleGuard locale;
     ScopedEnv omarchy("OMARCHY_PATH");

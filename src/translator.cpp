@@ -8,6 +8,23 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 
+namespace {
+
+// Catalogue keys are scoped by context and disambiguation before falling back
+// to the plain source. Empty parts are skipped so a call without them keeps
+// the one-key lookup.
+QStringList lookupKeys(const QString &context, const QString &disambiguation, const QString &source) {
+    QStringList keys;
+    if (!context.isEmpty() && !disambiguation.isEmpty())
+        keys << context + QStringLiteral("::") + disambiguation + QStringLiteral("::") + source;
+    if (!context.isEmpty())
+        keys << context + QStringLiteral("::") + source;
+    keys << source;
+    return keys;
+}
+
+} // namespace
+
 Translator::Translator(const QString &languageFile, const QString &catalogDirectory, QObject *parent)
     : QTranslator(parent),
       m_languageFile(languageFile.isEmpty() ? QDir::homePath() + "/.config/omarchy/language" : languageFile),
@@ -96,14 +113,22 @@ QLocale Translator::formatLocale(const QString &language) {
     return QLocale(language);
 }
 
-QString Translator::translate(const char *, const char *sourceText, const char *, int n) const {
-    const QJsonValue value = m_strings.value(QString::fromUtf8(sourceText));
-    if (value.isString())
-        return value.toString();
-    if (value.isObject()) {
-        const QJsonObject forms = value.toObject();
-        const QString form = forms.value(n < 0 ? "other" : pluralCategory(m_language, n)).toString();
-        return form.isEmpty() ? forms.value("other").toString() : form;
+QString Translator::translate(const char *context, const char *sourceText, const char *disambiguation, int n) const {
+    const QString source = QString::fromUtf8(sourceText);
+    const QString scope = context ? QString::fromUtf8(context) : QString();
+    const QString sense = disambiguation ? QString::fromUtf8(disambiguation) : QString();
+    for (const QString &key : lookupKeys(scope, sense, source)) {
+        const auto it = m_strings.constFind(key);
+        if (it == m_strings.cend())
+            continue;
+        const QJsonValue value = it.value();
+        if (value.isString())
+            return value.toString();
+        if (value.isObject()) {
+            const QJsonObject forms = value.toObject();
+            const QString form = forms.value(n < 0 ? "other" : pluralCategory(m_language, n)).toString();
+            return form.isEmpty() ? forms.value("other").toString() : form;
+        }
     }
     return {};
 }

@@ -11,6 +11,7 @@ private slots:
     void formatLocaleRegistryAndFallback();
     void translateStringAndPluralBasics();
     void translateCatalogFallbackChain();
+    void contextAndDisambiguationPrecedeSource();
     void translatePluralFallsBackToOther();
     void isEmptyReflectsCatalog();
     void changedOnLanguageFileChange();

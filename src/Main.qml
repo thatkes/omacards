@@ -1710,7 +1710,7 @@ ApplicationWindow {
 
                                             ActionButton {
                                                 compact: true
-                                                label: qsTr("New card")
+                                                label: qsTr("New card", "library action")
                                                 hint: "N"
                                                 onClicked: newCardDialog.open()
                                             }
@@ -2565,7 +2565,7 @@ ApplicationWindow {
             spacing: 10
 
             Label {
-                text: qsTr("New card")
+                text: qsTr("New card", "editor dialog title")
                 color: win.text
                 font.pixelSize: 20
                 font.weight: Font.DemiBold

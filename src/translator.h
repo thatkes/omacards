@@ -7,8 +7,10 @@
 #include <QTimer>
 #include <QTranslator>
 
-// Follows the language picked under Omarchy's Setup > Language, live. The
-// English source text is the key, so untranslated strings show in English.
+// Follows the language picked under Omarchy's Setup > Language, live. Keys are
+// tried most specific first: "<context>::<disambiguation>::<source>", then
+// "<context>::<source>", then the plain English source. The plain source is the
+// fallback, so untranslated strings show in English.
 class Translator : public QTranslator {
     Q_OBJECT
     Q_PROPERTY(QString language READ language NOTIFY changed)
