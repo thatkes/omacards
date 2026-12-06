@@ -330,7 +330,7 @@ ApplicationWindow {
 
     function heroDetail() {
         if (backend.totalCards === 0)
-            return qsTr("Decks are plain text files, so you or your agent can edit them directly.")
+            return qsTr("Create a deck or import cards. Decks are plain text files, so you or your agent can edit them directly.")
         if (backend.deckScheduledDue > 0)
             return qsTr("%1 due in %2. One card at a time, Again or Good.")
                 .arg(backend.deckScheduledDue).arg(backend.currentDeck)
@@ -1157,27 +1157,49 @@ ApplicationWindow {
                                 spacing: 10
 
                                 ActionButton {
-                                    primary: true
+                                    objectName: "homeCreateDeckButton"
+                                    primary: backend.totalCards === 0
+                                    visible: backend.totalCards === 0
+                                    label: qsTr("Create deck")
+                                    hint: "D"
+                                    onClicked: newDeckDialog.open()
+                                }
+
+                                ActionButton {
+                                    objectName: "homeImportButton"
+                                    visible: backend.totalCards === 0
+                                    label: qsTr("Import")
+                                    hint: "I"
+                                    onClicked: importDialog.open()
+                                }
+
+                                ActionButton {
+                                    objectName: "homeStartReviewButton"
+                                    primary: backend.totalCards > 0
                                     label: backend.deckScheduledDue > 0 || backend.deckNew > 0
                                            ? qsTr("Start review") : qsTr("Review anyway")
                                     hint: "R"
+                                    enabled: backend.totalCards > 0
                                     onClicked: win.startStudy("review")
                                 }
 
                                 ActionButton {
                                     objectName: "homeStudyAllDueButton"
                                     label: qsTr("Study all due")
-                                    enabled: backend.dueCount > 0
+                                    enabled: backend.totalCards > 0 && backend.dueCount > 0
                                     onClicked: win.studyAllDue()
                                 }
 
                                 ActionButton {
+                                    objectName: "homeCramButton"
                                     label: qsTr("Cram")
                                     hint: "C"
+                                    enabled: backend.totalCards > 0
                                     onClicked: win.startStudy("cram")
                                 }
 
                                 ActionButton {
+                                    objectName: "homeLibraryButton"
                                     label: qsTr("Library")
                                     hint: "B"
                                     onClicked: win.openLibrary()
@@ -1472,7 +1494,19 @@ ApplicationWindow {
                                                 Layout.alignment: Qt.AlignHCenter
                                                 spacing: 10
                                                 ActionButton {
+                                                    objectName: "studyAddCardButton"
                                                     primary: true
+                                                    label: qsTr("Add card")
+                                                    hint: "N"
+                                                    onClicked: newCardDialog.open()
+                                                }
+                                                ActionButton {
+                                                    objectName: "studyImportButton"
+                                                    label: qsTr("Import")
+                                                    hint: "I"
+                                                    onClicked: importDialog.open()
+                                                }
+                                                ActionButton {
                                                     // Cram stays per Deck; only the
                                                     // empty All-decks copy names it.
                                                     label: backend.allDueSession
@@ -1712,14 +1746,32 @@ ApplicationWindow {
                                             }
 
                                             ActionButton {
+                                                objectName: "libraryNewCardButton"
                                                 compact: true
                                                 label: qsTr("New card", "library action")
                                                 hint: "N"
+                                                enabled: backend.currentDeck.length > 0
                                                 onClicked: newCardDialog.open()
+                                            }
+                                            ActionButton {
+                                                objectName: "libraryCreateDeckButton"
+                                                compact: true
+                                                visible: backend.decks.length === 0
+                                                label: qsTr("Create deck", "library action")
+                                                hint: "D"
+                                                onClicked: newDeckDialog.open()
+                                            }
+                                            ActionButton {
+                                                objectName: "libraryImportButton"
+                                                compact: true
+                                                label: qsTr("Import", "library action")
+                                                hint: "I"
+                                                onClicked: importDialog.open()
                                             }
                                             ActionButton {
                                                 compact: true
                                                 danger: true
+                                                visible: backend.currentDeck.length > 0
                                                 label: qsTr("Delete deck")
                                                 onClicked: {
                                                     win.pendingDeck = backend.currentDeck
@@ -1751,7 +1803,7 @@ ApplicationWindow {
                                             wrapMode: Text.WordWrap
                                             text: backend.cardFilter.length > 0
                                                   ? qsTr("No cards match “%1”.").arg(backend.cardFilter)
-                                                  : qsTr("No cards yet. Press N to add one.")
+                                                  : qsTr("No cards yet. Press N to add one, or I to import.")
                                             color: win.muted
                                             font.pixelSize: 12
                                         }

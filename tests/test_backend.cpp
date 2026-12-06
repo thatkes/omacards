@@ -4649,6 +4649,69 @@ void TestBackend::qmlCountScopesSeparateDeckDueAndNew() {
         [&] { return header->property("text").toString().contains(QStringLiteral("REVIEW · 1 DUE")); }, 1000));
 }
 
+void TestBackend::qmlEmptyStatesOfferCreateAndImport() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    // First run: Create deck and Import are the primary actions, and Review
+    // and Cram are visibly disabled rather than opening an empty session.
+    QQuickItem *createDeck = view.item(QStringLiteral("homeCreateDeckButton"));
+    QQuickItem *import = view.item(QStringLiteral("homeImportButton"));
+    QQuickItem *review = view.item(QStringLiteral("homeStartReviewButton"));
+    QQuickItem *cram = view.item(QStringLiteral("homeCramButton"));
+    QVERIFY(createDeck && import && review && cram);
+    QVERIFY(createDeck->isVisible());
+    QVERIFY(import->isVisible());
+    QVERIFY(!review->property("enabled").toBool());
+    QVERIFY(!cram->property("enabled").toBool());
+
+    QObject *deckDialog = window->findChild<QObject *>(QStringLiteral("newDeckDialog"));
+    QObject *importDialog = window->findChild<QObject *>(QStringLiteral("importDialog"));
+    QVERIFY(deckDialog && importDialog);
+    QVERIFY(QMetaObject::invokeMethod(createDeck, "clicked"));
+    QVERIFY(QTest::qWaitFor([&] { return deckDialog->property("opened").toBool(); }, 1000));
+    QMetaObject::invokeMethod(deckDialog, "close");
+    QVERIFY(QMetaObject::invokeMethod(import, "clicked"));
+    QVERIFY(QTest::qWaitFor([&] { return importDialog->property("opened").toBool(); }, 1000));
+    QMetaObject::invokeMethod(importDialog, "close");
+
+    // The Library without a Deck offers Create deck and Import instead of a
+    // New card action that cannot work.
+    QVERIFY(QMetaObject::invokeMethod(view.window, "openLibrary"));
+    QVERIFY(waitForScreen(view, QStringLiteral("library")));
+    QQuickItem *libraryCreate = view.item(QStringLiteral("libraryCreateDeckButton"));
+    QQuickItem *libraryImport = view.item(QStringLiteral("libraryImportButton"));
+    QQuickItem *libraryNewCard = view.item(QStringLiteral("libraryNewCardButton"));
+    QVERIFY(libraryCreate && libraryImport && libraryNewCard);
+    QVERIFY(libraryCreate->isVisible());
+    QVERIFY(libraryImport->isVisible());
+    QVERIFY(!libraryNewCard->property("enabled").toBool());
+
+    // The Study empty state offers Add card and Import next to Cram/Back.
+    QVERIFY(QMetaObject::invokeMethod(view.window, "goHome"));
+    QVERIFY(waitForScreen(view, QStringLiteral("home")));
+    QVERIFY(backend.createDeck("Empty", &error));
+    backend.selectDeck("Empty");
+    QVERIFY(QMetaObject::invokeMethod(view.window, "startStudy", Q_ARG(QVariant, QStringLiteral("review"))));
+    QVERIFY(waitForScreen(view, QStringLiteral("study")));
+    QQuickItem *addCard = view.item(QStringLiteral("studyAddCardButton"));
+    QQuickItem *studyImport = view.item(QStringLiteral("studyImportButton"));
+    QVERIFY(addCard && studyImport);
+    QVERIFY(QTest::qWaitFor([&] { return addCard->isVisible() && studyImport->isVisible(); }, 1000));
+    QVERIFY(QMetaObject::invokeMethod(addCard, "clicked"));
+    QVERIFY(QTest::qWaitFor(
+        [&] { return window->findChild<QObject *>(QStringLiteral("newCardDialog"))->property("opened").toBool(); },
+        1000));
+}
+
 void TestBackend::qmlUndoShortcutsRespectKeyboardOwners() {
     QTemporaryDir dir;
     Backend backend(dir.path(), dir.filePath("state.db"));
