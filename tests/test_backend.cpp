@@ -4819,6 +4819,72 @@ void TestBackend::qmlNoticeAndUndoAffordances() {
     QVERIFY(QTest::qWaitFor([&] { return backend.cardList().size() == before; }, 1000));
 }
 
+void TestBackend::qmlKeyboardControlsAndDeckList() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Alpha", &error));
+    QVERIFY(backend.createCard("Alpha", "alpha question", "A", "basic", {}, &error));
+    QVERIFY(backend.createDeck("Beta", &error));
+    QVERIFY(backend.createCard("Beta", "beta question", "B", "basic", {}, &error));
+    backend.selectDeck("Alpha");
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    // The Library deck list takes focus, moves with arrows, and switches with
+    // Return instead of needing a mouse click.
+    QVERIFY(QMetaObject::invokeMethod(view.window, "openLibrary"));
+    QVERIFY(waitForScreen(view, QStringLiteral("library")));
+    QQuickItem *deckList = view.item(QStringLiteral("libraryDeckList"));
+    QVERIFY(deckList);
+    QVERIFY(deckList->property("activeFocusOnTab").toBool());
+    deckList->forceActiveFocus();
+    QVERIFY(QTest::qWaitFor([&] { return window->activeFocusItem() == deckList; }, 1000));
+    QTest::keyClick(window, Qt::Key_Down);
+    QVERIFY(QTest::qWaitFor([&] { return deckList->property("currentIndex").toInt() == 1; }, 1000));
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(QTest::qWaitFor([&] { return backend.currentDeck() == QStringLiteral("Beta"); }, 1000));
+
+    // Action and link controls activate from the keyboard.
+    QVERIFY(QMetaObject::invokeMethod(view.window, "goHome"));
+    QVERIFY(waitForScreen(view, QStringLiteral("home")));
+    QQuickItem *libraryButton = view.item(QStringLiteral("homeLibraryButton"));
+    QVERIFY(libraryButton);
+    libraryButton->forceActiveFocus();
+    QVERIFY(QTest::qWaitFor([&] { return libraryButton->hasActiveFocus(); }, 1000));
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(waitForScreen(view, QStringLiteral("library")));
+
+    QVERIFY(QMetaObject::invokeMethod(view.window, "goHome"));
+    QVERIFY(waitForScreen(view, QStringLiteral("home")));
+    QQuickItem *settingsLink = view.item(QStringLiteral("homeSettingsLink"));
+    QVERIFY(settingsLink);
+    settingsLink->forceActiveFocus();
+    QVERIFY(QTest::qWaitFor([&] { return settingsLink->hasActiveFocus(); }, 1000));
+    QTest::keyClick(window, Qt::Key_Space);
+    QVERIFY(waitForScreen(view, QStringLiteral("settings")));
+
+    QQuickItem *back = view.item(QStringLiteral("settingsBack"));
+    QVERIFY(back);
+    back->forceActiveFocus();
+    QVERIFY(QTest::qWaitFor([&] { return back->hasActiveFocus(); }, 1000));
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(waitForScreen(view, QStringLiteral("home")));
+
+    // Tab leaves the shortcut handler instead of trapping focus there.
+    QQuickItem *handler = view.item(QStringLiteral("keyHandler"));
+    QVERIFY(handler);
+    handler->forceActiveFocus();
+    QVERIFY(QTest::qWaitFor([&] { return handler->hasActiveFocus(); }, 1000));
+    QTest::keyClick(window, Qt::Key_Tab);
+    QVERIFY(QTest::qWaitFor([&] { return window->activeFocusItem() != handler; }, 1000));
+}
+
 void TestBackend::qmlUndoShortcutsRespectKeyboardOwners() {
     QTemporaryDir dir;
     Backend backend(dir.path(), dir.filePath("state.db"));
