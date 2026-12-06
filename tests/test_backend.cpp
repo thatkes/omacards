@@ -753,6 +753,24 @@ QPoint centerInWindow(QQuickWindow *window, QQuickItem *item) {
     return window->contentItem()->mapFromScene(item->mapToScene(item->boundingRect().center())).toPoint();
 }
 
+// A control whose text changed relayouts on a later polish pass. A click
+// computed from the pre-layout rect can miss a button that moved, so wait for
+// two identical scene rects before reading the click point.
+bool waitForStableSceneRect(QQuickItem *item) {
+    if (!item)
+        return false;
+    QRectF previous;
+    int stable = 0;
+    return QTest::qWaitFor(
+        [&]() {
+            const QRectF current = item->mapRectToScene(item->boundingRect());
+            stable = (!previous.isNull() && current == previous) ? stable + 1 : 1;
+            previous = current;
+            return stable >= 2;
+        },
+        1000);
+}
+
 QString homeStatValue(const MainWindowHarness &view, const QString &label) {
     auto *window = qobject_cast<QQuickWindow *>(view.window);
     if (!window)
@@ -2946,8 +2964,25 @@ void TestBackend::qmlReviewActionAddsSessionOnlyNewCards() {
 
     QQuickItem *reviewButton = fixture.item(QStringLiteral("studyReviewButton"));
     QVERIFY(reviewButton);
-    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerInWindow(window, reviewButton));
-    QVERIFY(waitForHasCard(fixture, true));
+    QVERIFY(reviewButton->isVisible());
+    // The label just changed from Review to Add 5, so wait for the header to
+    // settle before reading the button's click point.
+    QVERIFY(waitForStableSceneRect(reviewButton));
+    const QPoint reviewClick = centerInWindow(window, reviewButton);
+    QVERIFY2(window->contentItem()->contains(reviewClick),
+             qPrintable(QStringLiteral("Review click %1,%2 is outside the window content %3x%4")
+                            .arg(reviewClick.x())
+                            .arg(reviewClick.y())
+                            .arg(window->contentItem()->width())
+                            .arg(window->contentItem()->height())));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, reviewClick);
+    QVERIFY2(waitForHasCard(fixture, true),
+             qPrintable(QStringLiteral("Review click at %1,%2 left mode=%3 hasCard=%4 label=%5")
+                            .arg(reviewClick.x())
+                            .arg(reviewClick.y())
+                            .arg(fixture.backend.mode())
+                            .arg(fixture.backend.hasCard())
+                            .arg(reviewButtonLabel(fixture))));
     QVERIFY(waitForQuestionContains(fixture, QStringLiteral("Q2")));
 
     // The first eligible New card is shown without leaving Study, and moving
