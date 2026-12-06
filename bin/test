@@ -181,16 +181,17 @@ group_labels=
 group_starts=
 group_specs=
 
-# A per-run cold cache: no inherited TeX bundle and no inherited math cache, so
-# a machine-state dependency cannot hide a download. OMACARDS_MATH_CACHE_ONLY
-# keeps Tectonic on --only-cached, so a cold run falls back to Unicode instead
-# of starting a bundle download; the fake-toolchain tests opt out of the gate.
-# Every suite that writes SVGs points its
+# A cache inside the checkout, never the user's HOME: no inherited TeX bundle
+# or math cache can hide a download, and a clean checkout starts it cold.
+# OMACARDS_MATH_CACHE_ONLY keeps Tectonic on --only-cached, so a cold run falls
+# back to Unicode instead of starting a bundle download; the fake-toolchain
+# tests opt out of the gate. Do not delete it here: the log self-test runs
+# several bin/test invocations at once, and removing while another creates a
+# path races their group runs. Every suite that writes SVGs points its
 # renderer at a QTemporaryDir, and the one fixed path under QDir::tempPath() is
 # isolated by the group-private TMPDIR below. State, decks, the installed skill
 # and temp files each get their own group root.
 shared_cache="$ROOT/build/test-cache"
-rm -rf "$shared_cache"
 mkdir -p "$shared_cache"
 
 run_group() {

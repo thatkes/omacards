@@ -23,10 +23,10 @@ export OMACARDS_SCALING_SMALL OMACARDS_SCALING_LARGE
 repo="$tmp/repo"
 fakebin="$tmp/fake-bin"
 mkdir -p "$repo/bin" "$repo/build/tests" "$repo/src" "$fakebin"
-cp "$ROOT/bin/test" "$ROOT/bin/build" "$ROOT/bin/check-test-summary" \
-    "$ROOT/bin/check-scaling" "$repo/bin/"
-chmod +x "$repo/bin/test" "$repo/bin/build" "$repo/bin/check-test-summary" \
-    "$repo/bin/check-scaling"
+cp "$ROOT/bin/test" "$ROOT/bin/build" "$ROOT/bin/build-jobs" \
+    "$ROOT/bin/check-test-summary" "$ROOT/bin/check-scaling" "$repo/bin/"
+chmod +x "$repo/bin/test" "$repo/bin/build" "$repo/bin/build-jobs" \
+    "$repo/bin/check-test-summary" "$repo/bin/check-scaling"
 
 printf '#!/bin/sh\nexit 0\n' > "$fakebin/qmake6"
 # The app build stamps the binary with the current CLI source; the test build
