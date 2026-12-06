@@ -111,7 +111,7 @@ Closing the window quits the app.
 
 ## Settings
 
-Press `,` (or the gear button) to open the Settings screen. Settings are stored in the SQLite sidecar and apply as soon as you change them.
+Press `,` (or the Settings link on Home) to open the Settings screen. Settings are stored in the SQLite sidecar and apply as soon as you change them.
 
 ![omacards settings](docs/settings.png)
 
