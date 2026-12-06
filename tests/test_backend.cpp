@@ -1009,6 +1009,83 @@ void TestBackend::qmlStudyAllDueStartsFreshAcrossDecks() {
     QCOMPARE(backend.reviewed(), 2);
 }
 
+void TestBackend::qmlAllDueEmptyStateNamesDeckForCram() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Alpha", &error));
+    QVERIFY(backend.createCard("Alpha", "Alpha first", "A1", "basic", {}, &error));
+    QVERIFY(backend.createCard("Alpha", "Alpha second", "A2", "basic", {}, &error));
+    QVERIFY(backend.createDeck("Beta", &error));
+    QVERIFY(backend.createCard("Beta", "Beta question", "B1", "basic", {}, &error));
+    backend.selectDeck("Alpha");
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QQuickItem *button = view.item(QStringLiteral("homeStudyAllDueButton"));
+    QVERIFY(button && button->property("enabled").toBool());
+
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerInWindow(window, button));
+    QVERIFY(QTest::qWaitFor([&]() { return view.screenName() == QStringLiteral("study"); }, 1000));
+    QVERIFY(backend.allDueSession());
+
+    // Good on every due card empties the All-decks session.
+    for (int guard = 0; guard < 8 && backend.hasCard(); ++guard) {
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(QTest::qWaitFor([&]() { return backend.showingAnswer(); }, 1000));
+        QTest::keyClick(window, Qt::Key_2);
+        QVERIFY(QTest::qWaitFor([&]() { return !backend.showingAnswer(); }, 1000));
+    }
+    QVERIFY(!backend.hasCard());
+    QVERIFY(backend.allDueSession());
+
+    QQuickItem *empty = view.item(QStringLiteral("studyEmptyMessage"));
+    QVERIFY(empty);
+    QVERIFY(waitForVisible(empty, true));
+    const auto emptyTexts = [&]() {
+        QStringList texts;
+        QList<QQuickItem *> pending{empty};
+        while (!pending.isEmpty()) {
+            QQuickItem *current = pending.takeLast();
+            const QString text = current->property("text").toString();
+            if (!text.isEmpty())
+                texts << text;
+            pending.append(current->childItems());
+        }
+        return texts;
+    };
+    const QString allDueHint = "Nothing is due in any deck. Add a card, import a file, "
+                               "or keep the material warm with cram.";
+    const QString deckHint = "Nothing is waiting in this deck. Add a card, import a file, "
+                             "or keep the material warm with cram.";
+    const QStringList texts = emptyTexts();
+    QVERIFY2(texts.contains(allDueHint), qPrintable(texts.join('|')));
+    QVERIFY(texts.contains(QStringLiteral("Cram Alpha")));
+    QVERIFY(!texts.contains(QStringLiteral("Cram this deck")));
+    QVERIFY(!texts.contains(deckHint));
+
+    // The renamed action still crams the Current Deck.
+    QQuickItem *cram = nullptr;
+    QList<QQuickItem *> pending{empty};
+    while (!pending.isEmpty() && !cram) {
+        QQuickItem *current = pending.takeLast();
+        if (current->property("label").toString() == QStringLiteral("Cram Alpha"))
+            cram = current;
+        pending.append(current->childItems());
+    }
+    QVERIFY(cram);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerInWindow(window, cram));
+    const auto cramReady = [&]() { return backend.mode() == QStringLiteral("cram") && backend.hasCard(); };
+    QVERIFY(QTest::qWaitFor(cramReady, 1000));
+    QCOMPARE(backend.currentDeck(), QStringLiteral("Alpha"));
+    QVERIFY(!backend.allDueSession());
+    QVERIFY2(backend.question().contains(QStringLiteral("Alpha")), qPrintable(backend.question()));
+}
+
 void TestBackend::qmlDeckSelectorShowsCurrentDeckAndCounts() {
     QTemporaryDir dir;
     Backend backend(dir.path(), dir.filePath("state.db"));

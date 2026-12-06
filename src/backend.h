@@ -23,6 +23,7 @@ class Backend : public QObject {
     Q_PROPERTY(QStringList decks READ decks NOTIFY decksChanged)
     Q_PROPERTY(QString currentDeck READ currentDeck WRITE selectDeck NOTIFY currentDeckChanged)
     Q_PROPERTY(QString mode READ mode NOTIFY modeChanged)
+    Q_PROPERTY(bool allDueSession READ allDueSession NOTIFY allDueSessionChanged)
     Q_PROPERTY(QString question READ question NOTIFY cardChanged)
     Q_PROPERTY(QString answer READ answer NOTIFY cardChanged)
     Q_PROPERTY(bool showingAnswer READ showingAnswer NOTIFY cardChanged)
@@ -83,6 +84,8 @@ public:
     QStringList decks() const { return m_deckRepo.deckNames(); }
     QString currentDeck() const { return m_currentDeck; }
     QString mode() const { return Domain::toString(m_mode); }
+    // True while the live Study session was drawn from every Deck, not one.
+    bool allDueSession() const { return m_allDueSession; }
     QString question() const { return m_session.question(); }
     QString answer() const { return m_session.answer(); }
     bool showingAnswer() const { return m_session.showingAnswer(); }
@@ -204,6 +207,7 @@ signals:
     void decksChanged();
     void currentDeckChanged();
     void modeChanged();
+    void allDueSessionChanged();
     void cardChanged();
     void dueCountChanged();
     void reviewActionChanged();
@@ -218,6 +222,7 @@ signals:
 
 private:
     void recordDeckSelection(const QString &name);
+    void setAllDueSession(bool on);
     void invalidateDerivedLists();
     void refreshBoxDistributionCache() const;
 

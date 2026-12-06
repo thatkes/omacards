@@ -116,7 +116,7 @@ void Backend::reviewWhenEmpty(int count) {
         return;
     if (m_allDueSession) {
         // R after an All-decks session is the ordinary Current Deck action.
-        m_allDueSession = false;
+        setAllDueSession(false);
         m_session.rebuild(m_currentDeck);
     }
     m_session.reviewWhenEmpty(count);
@@ -131,8 +131,15 @@ void Backend::startAllDue() {
     // An empty deck name is the existing "every Deck" scope; Current Deck stays
     // put so the selector, Library and settings keep their usual default.
     // The flag keeps that scope when a deck-file watcher rebuilds the queue.
-    m_allDueSession = true;
+    setAllDueSession(true);
     m_session.startFresh(QString());
+}
+
+void Backend::setAllDueSession(bool on) {
+    if (m_allDueSession == on)
+        return;
+    m_allDueSession = on;
+    emit allDueSessionChanged();
 }
 
 void Backend::refresh() {
@@ -268,7 +275,7 @@ void Backend::recordDeckSelection(const QString &name) {
 void Backend::selectDeck(const QString &name) {
     if (name.isEmpty() || name == m_currentDeck || !m_deckRepo.deckByName(name))
         return;
-    m_allDueSession = false;
+    setAllDueSession(false);
     m_currentDeck = name;
     invalidateDerivedLists();
     recordDeckSelection(name);
@@ -346,7 +353,7 @@ void Backend::refreshBoxDistributionCache() const {
 
 void Backend::setMode(const QString &mode) {
     if (m_allDueSession) {
-        m_allDueSession = false;
+        setAllDueSession(false);
         // Any other entry point returns to the Current Deck, even when the
         // requested mode is the one already active.
         m_session.startFresh(m_currentDeck);
@@ -385,7 +392,7 @@ void Backend::newDeck(const QString &name) {
 }
 
 bool Backend::createDeck(const QString &name, QString *error, const QString &description) {
-    m_allDueSession = false;
+    setAllDueSession(false);
     if (!m_deckRepo.createDeck(name, &m_currentDeck, error, description))
         return false;
     refresh();
