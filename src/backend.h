@@ -55,6 +55,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString cardFilter READ cardFilter WRITE setCardFilter NOTIFY cardFilterChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
+    Q_PROPERTY(QVariantMap lastImport READ lastImport NOTIFY lastImportChanged)
     Q_PROPERTY(QString currentCardId READ currentCardId NOTIFY cardChanged)
     Q_PROPERTY(int newCardAllowance READ newCardAllowance WRITE setNewCardAllowance NOTIFY settingsChanged)
     Q_PROPERTY(double desiredRetention READ desiredRetention WRITE setDesiredRetention NOTIFY settingsChanged)
@@ -130,6 +131,7 @@ public:
     QString cardFilter() const { return m_cardFilter; }
     QString currentCardId() const { return m_session.currentCardId(); }
     bool canUndo() const { return m_history.canUndo(); }
+    QVariantMap lastImport() const { return m_lastImport; }
     bool canRedo() const { return m_history.canRedo(); }
     int newCardAllowance() const { return m_newCardAllowance; }
     double desiredRetention() const { return m_desiredRetention; }
@@ -169,7 +171,8 @@ public:
     bool removeDeck(const QString &name, QString *error = nullptr);
     bool renameDeck(const QString &oldName, const QString &newName, DeckRename::Result *result,
                     QString *error = nullptr);
-    bool importFile(const QString &path, const QString &deckName, QString *error = nullptr);
+    bool importFile(const QString &path, const QString &deckName, QString *error = nullptr,
+                    DeckImport::Result *report = nullptr);
     bool importCsv(const QString &path, const QString &deckName, QString *error = nullptr);
     bool importApkg(const QString &path, const QString &deckName, QString *error = nullptr);
 
@@ -230,6 +233,7 @@ signals:
     void cardsChanged();
     void cardFilterChanged();
     void historyChanged();
+    void lastImportChanged();
     void settingsChanged();
     void showWindowRequested();
     void errorOccurred(const QString &message);
@@ -242,6 +246,7 @@ private:
 
     Store m_store;
     FileHistory m_history;
+    QVariantMap m_lastImport;
     StoreRatingAdapter m_ratingStore;
     RatingRecording m_ratings;
     DeckRepository m_deckRepo;

@@ -190,14 +190,25 @@ bool csv(const QString &path, const QString &deckName, Result *result, QString *
         rows.removeFirst();
 
     result->deckName = deckName.isEmpty() ? QFileInfo(path).completeBaseName() : deckName;
+    int rowNumber = 0;
+    auto skipRow = [&](const QString &reason) {
+        ++result->skipped;
+        if (result->problems.size() < 5)
+            result->problems << reason;
+    };
     for (const QString &row : rows) {
+        ++rowNumber;
         const QStringList cells = splitDelimited(row, delimiter);
-        if (cells.size() < 2)
+        if (cells.size() < 2) {
+            skipRow(tr("Row %1: needs question and answer").arg(rowNumber));
             continue;
+        }
         const QString question = cells.at(0).trimmed();
         const QString answer = cells.at(1).trimmed();
-        if (question.isEmpty() || answer.isEmpty())
+        if (question.isEmpty() || answer.isEmpty()) {
+            skipRow(tr("Row %1: empty question or answer").arg(rowNumber));
             continue;
+        }
         CardDraft draft;
         draft.question = question;
         draft.answer = answer;
@@ -313,8 +324,12 @@ bool apkg(const QString &path, const QString &deckName, const QString &decksDir,
                 return QStringLiteral("<img src=\"%1\">").arg(media.value(match.captured(1), match.captured(1)));
             });
         }
-        if (question.isEmpty())
+        if (question.isEmpty()) {
+            ++result->skipped;
+            if (result->problems.size() < 5)
+                result->problems << tr("Skipped a note with an empty question");
             continue;
+        }
         CardDraft draft;
         draft.question = question;
         draft.answer = answer;

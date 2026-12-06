@@ -69,9 +69,12 @@ public:
     bool deleteCard(const QString &deckName, const QString &cardId, QString *error);
     bool removeDeck(const QString &name, QString *currentDeck, QString *error);
 
-    bool importFile(const QString &path, const QString &deckName, QString *currentDeck, QString *error);
-    bool importCsv(const QString &path, const QString &deckName, QString *currentDeck, QString *error);
-    bool importApkg(const QString &path, const QString &deckName, QString *currentDeck, QString *error);
+    bool importFile(const QString &path, const QString &deckName, QString *currentDeck, QString *error,
+                    DeckImport::Result *report = nullptr);
+    bool importCsv(const QString &path, const QString &deckName, QString *currentDeck, QString *error,
+                   DeckImport::Result *report = nullptr);
+    bool importApkg(const QString &path, const QString &deckName, QString *currentDeck, QString *error,
+                    DeckImport::Result *report = nullptr);
 
     bool undo(QString *error, QString *description);
     bool redo(QString *error, QString *description);

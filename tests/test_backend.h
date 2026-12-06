@@ -91,6 +91,7 @@ private slots:
     void qmlLibrarySearchAndDeckSwitch();
     void qmlNoticeAndUndoAffordances();
     void qmlKeyboardControlsAndDeckList();
+    void importReportsCountsAndKeepsDialogOnFailure();
     void qmlUndoShortcutsRespectKeyboardOwners();
     void qmlStudyBSelectsCurrentCardInCurrentDeck();
     void qmlStudyBClearsHidingFilterOnlyWhenNeeded();

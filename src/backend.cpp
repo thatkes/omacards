@@ -2,6 +2,7 @@
 // and settings, and forwards state from the repository, planner and session.
 #include "backend.h"
 
+#include "importer.h"
 #include "mathrender.h"
 
 #include <QDateTime>
@@ -526,11 +527,34 @@ void Backend::deleteCurrentDeck() {
 
 bool Backend::importFrom(const QString &path, const QString &deckName) {
     QString error;
-    if (!importFile(path, deckName.isEmpty() ? m_currentDeck : deckName, &error)) {
+    const QString target = deckName.isEmpty() ? m_currentDeck : deckName;
+    DeckImport::Result report;
+    const bool ok = importFile(path, target, &error, &report);
+
+    QVariantMap summary;
+    summary.insert(QStringLiteral("file"), QFileInfo(path).fileName());
+    summary.insert(QStringLiteral("deck"), ok ? report.deckName : target);
+    summary.insert(QStringLiteral("imported"), ok ? int(report.cards.size()) : 0);
+    summary.insert(QStringLiteral("skipped"), report.skipped);
+    summary.insert(QStringLiteral("failed"), ok ? 0 : 1);
+    QVariantList problems;
+    if (ok) {
+        for (const QString &problem : report.problems)
+            problems << problem;
+    } else {
+        problems << error;
+    }
+    summary.insert(QStringLiteral("problems"), problems);
+    m_lastImport = summary;
+    emit lastImportChanged();
+
+    if (!ok) {
         m_session.reportError(error);
         return false;
     }
-    m_session.setStatus(tr("Imported %1").arg(QFileInfo(path).fileName()));
+    m_session.setStatus(report.skipped > 0
+                            ? tr("Imported %1 cards, skipped %2").arg(report.cards.size()).arg(report.skipped)
+                            : tr("Imported %1 cards").arg(report.cards.size()));
     return true;
 }
 
@@ -550,8 +574,8 @@ bool Backend::importApkg(const QString &path, const QString &deckName, QString *
     return true;
 }
 
-bool Backend::importFile(const QString &path, const QString &deckName, QString *error) {
-    if (!m_deckRepo.importFile(path, deckName, &m_currentDeck, error))
+bool Backend::importFile(const QString &path, const QString &deckName, QString *error, DeckImport::Result *report) {
+    if (!m_deckRepo.importFile(path, deckName, &m_currentDeck, error, report))
         return false;
     refresh();
     selectDeck(m_currentDeck);

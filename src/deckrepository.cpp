@@ -703,17 +703,29 @@ bool DeckRepository::commitImport(const DeckImport::Result &result, QString *cur
     return true;
 }
 
-bool DeckRepository::importCsv(const QString &path, const QString &deckName, QString *currentDeck, QString *error) {
+bool DeckRepository::importCsv(const QString &path, const QString &deckName, QString *currentDeck, QString *error,
+                               DeckImport::Result *report) {
     DeckImport::Result result;
-    return DeckImport::csv(path, deckName, &result, error) && commitImport(result, currentDeck, error);
+    const bool parsed = DeckImport::csv(path, deckName, &result, error);
+    if (report)
+        *report = result;
+    return parsed && commitImport(result, currentDeck, error);
 }
 
-bool DeckRepository::importApkg(const QString &path, const QString &deckName, QString *currentDeck, QString *error) {
+bool DeckRepository::importApkg(const QString &path, const QString &deckName, QString *currentDeck, QString *error,
+                                DeckImport::Result *report) {
     DeckImport::Result result;
-    return DeckImport::apkg(path, deckName, m_decksDir, &result, error) && commitImport(result, currentDeck, error);
+    const bool parsed = DeckImport::apkg(path, deckName, m_decksDir, &result, error);
+    if (report)
+        *report = result;
+    return parsed && commitImport(result, currentDeck, error);
 }
 
-bool DeckRepository::importFile(const QString &path, const QString &deckName, QString *currentDeck, QString *error) {
+bool DeckRepository::importFile(const QString &path, const QString &deckName, QString *currentDeck, QString *error,
+                                DeckImport::Result *report) {
     DeckImport::Result result;
-    return DeckImport::file(path, deckName, m_decksDir, &result, error) && commitImport(result, currentDeck, error);
+    const bool parsed = DeckImport::file(path, deckName, m_decksDir, &result, error);
+    if (report)
+        *report = result;
+    return parsed && commitImport(result, currentDeck, error);
 }
