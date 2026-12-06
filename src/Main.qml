@@ -670,7 +670,10 @@ ApplicationWindow {
                 model: backend.deckSelector
                 spacing: 6
                 currentIndex: -1
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AlwaysOn
+                    visible: size < 0.999
+                }
 
                 function scrollToRow(name) {
                     const at = win.deckIndex(name)
@@ -1746,7 +1749,10 @@ ApplicationWindow {
                                                 if (currentIndex >= 0 && currentIndex < backend.deckList.length)
                                                     win.requestDeckSwitch(backend.deckList[currentIndex].name)
                                             }
-                                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                            ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AlwaysOn
+                    visible: size < 0.999
+                }
 
                                             delegate: Rectangle {
                                                 id: deckRow
@@ -1954,7 +1960,10 @@ ApplicationWindow {
                                             model: backend.cardList
                                             Accessible.role: Accessible.List
                                             Accessible.name: qsTr("Cards")
-                                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                            ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AlwaysOn
+                    visible: size < 0.999
+                }
                                             currentIndex: win.cardIndex
 
                                             delegate: Rectangle {
@@ -2058,6 +2067,10 @@ ApplicationWindow {
                             anchors.fill: parent
                             clip: true
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            ScrollBar.vertical: ScrollBar {
+                                policy: ScrollBar.AlwaysOn
+                                visible: size < 0.999
+                            }
 
                             ColumnLayout {
                                 objectName: "settingsColumn"
@@ -2078,6 +2091,14 @@ ApplicationWindow {
                                 text: qsTr("Changes are saved immediately and apply from now on.")
                                 color: win.muted
                                 font.pixelSize: 12
+                            }
+
+                            Label {
+                                objectName: "settingsScrollHint"
+                                visible: settingsScrollView.contentHeight > settingsScrollView.height + 1
+                                text: qsTr("Scroll for all settings")
+                                color: win.muted
+                                font.pixelSize: 11
                             }
 
                             Panel {
@@ -2637,6 +2658,10 @@ ApplicationWindow {
                 clip: true
                 contentWidth: width
                 contentHeight: statsColumn.implicitHeight
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AlwaysOn
+                    visible: size < 0.999
+                }
 
                 ColumnLayout {
                     id: statsColumn
@@ -2709,6 +2734,14 @@ ApplicationWindow {
                 Label {
                     objectName: "statsCloseHint"
                     text: qsTr("Press S or Esc to close")
+                    color: win.muted
+                    font.pixelSize: 11
+                }
+
+                Label {
+                    objectName: "statsScrollHint"
+                    visible: statsScroll.contentHeight > statsScroll.height + 1
+                    text: qsTr("Scroll for more")
                     color: win.muted
                     font.pixelSize: 11
                 }
