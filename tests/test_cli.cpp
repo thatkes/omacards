@@ -40,6 +40,26 @@ QStringList sortedKeys(const QJsonObject &object) {
     return keys;
 }
 
+// The pinned wrapper prefix comes from the same resource the CLI reads, so a
+// reworded wrapper updates both sides at once.
+QString wrapperPrefix(const QString &key) {
+    QFile file(QStringLiteral(":/cli-wrappers.txt"));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return QString();
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
+            continue;
+        const int separator = line.indexOf(QLatin1Char('='));
+        if (separator <= 0 || line.left(separator) != key)
+            continue;
+        const QString text = line.mid(separator + 1);
+        const int placeholder = text.indexOf(QStringLiteral("%1"));
+        return placeholder < 0 ? text : text.left(placeholder);
+    }
+    return QString();
+}
+
 QString expectedUnreadableDeckError(const QString &deckName, const QString &path) {
     return QStringLiteral("Cannot read the Deck file at %1. Run 'omacards check --deck %2' to see Deck issues.")
         .arg(path, deckName);
@@ -2306,8 +2326,10 @@ void TestCli::reviewWrapsStoreErrors() {
     QCOMPARE(sortedKeys(failure), QStringList({"error", "ok"}));
     QVERIFY(!failure.value(QStringLiteral("ok")).toBool());
     const QString message = failure.value(QStringLiteral("error")).toString();
-    QVERIFY2(message.startsWith(QStringLiteral("Cannot read scheduling state: ")), qPrintable(message));
-    QVERIFY(message.size() > QStringLiteral("Cannot read scheduling state: ").size());
+    const QString prefix = wrapperPrefix(QStringLiteral("read_scheduling"));
+    QVERIFY(!prefix.isEmpty());
+    QVERIFY2(message.startsWith(prefix), qPrintable(message));
+    QVERIFY(message.size() > prefix.size());
 }
 
 void TestCli::reviewWrapsWriteStoreErrors() {
@@ -2348,8 +2370,10 @@ void TestCli::reviewWrapsWriteStoreErrors() {
     QCOMPARE(sortedKeys(failure), QStringList({"error", "ok"}));
     QVERIFY(!failure.value(QStringLiteral("ok")).toBool());
     const QString message = failure.value(QStringLiteral("error")).toString();
-    QVERIFY2(message.startsWith(QStringLiteral("Cannot record rating: ")), qPrintable(message));
-    QVERIFY(message.size() > QStringLiteral("Cannot record rating: ").size());
+    const QString prefix = wrapperPrefix(QStringLiteral("record_rating"));
+    QVERIFY(!prefix.isEmpty());
+    QVERIFY2(message.startsWith(prefix), qPrintable(message));
+    QVERIFY(message.size() > prefix.size());
 }
 
 void TestCli::cramCommandContract() {
