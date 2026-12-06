@@ -195,6 +195,18 @@ int StudyPlanner::deckNew(int deckIndex) const {
     return availability().newPerDeck.value(deckIndex);
 }
 
+int StudyPlanner::deckScheduled(int deckIndex) const {
+    const QVector<Deck> &allDecks = decks();
+    if (deckIndex < 0 || deckIndex >= allDecks.size())
+        return 0;
+    int scheduled = 0;
+    for (const Card &card : allDecks.at(deckIndex).cards) {
+        if (stateFor(card).reps > 0)
+            ++scheduled;
+    }
+    return scheduled;
+}
+
 QVector<Card> StudyPlanner::dueCards(const QString &deckName) const {
     const Availability available = availability(deckName);
     QVector<Card> cards = available.due;
@@ -224,6 +236,7 @@ QVariantList StudyPlanner::deckSummaries(const QString &currentDeck) const {
         entry.insert("cards", deck.cards.size());
         entry.insert("due", available.duePerDeck.value(i));
         entry.insert("new", available.newPerDeck.value(i));
+        entry.insert("scheduled", deckScheduled(i));
         entry.insert("isCurrent", deck.name == currentDeck);
         result << entry;
     }

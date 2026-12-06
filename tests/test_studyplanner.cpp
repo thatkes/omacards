@@ -695,6 +695,7 @@ void TestStudyPlanner::deckSummariesReportCounts() {
     QCOMPARE(first.value("cards").toInt(), 3);
     QCOMPARE(first.value("due").toInt(), 1);
     QCOMPARE(first.value("new").toInt(), 1);
+    QCOMPARE(first.value("scheduled").toInt(), 1); // only a-due has reps > 0
     QVERIFY(first.value("isCurrent").toBool());
 
     const QVariantMap second = summaries.at(1).toMap();
@@ -703,9 +704,10 @@ void TestStudyPlanner::deckSummariesReportCounts() {
     QCOMPARE(second.value("cards").toInt(), 1);
     QCOMPARE(second.value("due").toInt(), 0);
     QCOMPARE(second.value("new").toInt(), 1); // Beta has its own allowance
+    QCOMPARE(second.value("scheduled").toInt(), 0);
     QVERIFY(!second.value("isCurrent").toBool());
 
-    QStringList expectedKeys{"cards", "description", "due", "isCurrent", "name", "new"};
+    QStringList expectedKeys{"cards", "description", "due", "isCurrent", "name", "new", "scheduled"};
     expectedKeys.sort();
     QStringList keys = first.keys();
     keys.sort();
