@@ -1270,7 +1270,7 @@ void TestCli::checkJsonKeyContract() {
                          "issueCounts"};
     expected.sort();
     QCOMPARE(sortedKeys(result), expected);
-    QCOMPARE(result.value(QStringLiteral("version")).toString(), QString("0.1.0"));
+    QCOMPARE(result.value(QStringLiteral("version")).toString(), QString("1.0.0"));
     QVERIFY(!result.contains(QStringLiteral("mathWarnings")));
 
     const QJsonObject withMath = runCli({"check", "--math", "--json"}, decks, database, &code);

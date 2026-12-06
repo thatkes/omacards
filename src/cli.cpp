@@ -938,7 +938,7 @@ int run(const QStringList &arguments) {
         object.insert("ok", report.errors == 0);
         if (options.strict)
             object.insert("strictPassed", strictPassed);
-        object.insert("version", QString("0.1.0"));
+        object.insert("version", QString::fromLatin1(Config::kVersion));
         if (!options.deck.isEmpty())
             object.insert("deck", options.deck);
         object.insert("decks", deckArray);
