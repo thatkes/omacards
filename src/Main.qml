@@ -44,6 +44,7 @@ ApplicationWindow {
     property var forecastSlices: ({})
     property string editCardId: ""
     property string pendingDeck: ""
+    property string pendingLibraryDeck: ""
     property string noticeMessage: ""
     property int cardIndex: 0
     // Set only while the Library was opened from Study, so B and Escape can
@@ -116,8 +117,42 @@ ApplicationWindow {
         keyHandler.forceActiveFocus()
     }
 
+    function clearLibraryFilter() {
+        if (backend.cardFilter.length > 0 || librarySearch.text.length > 0) {
+            backend.setCardFilter("")
+            librarySearch.text = ""
+        }
+    }
+
+    // A Deck click from the Library. When the Library was opened from Study,
+    // a switch ends that session, so it asks first instead of replacing it
+    // silently. The filter belongs to the previous Deck and is cleared.
+    function requestDeckSwitch(name) {
+        if (name === backend.currentDeck)
+            return
+        if (libraryReturnToStudy) {
+            pendingLibraryDeck = name
+            deckSwitchDialog.open()
+            return
+        }
+        clearLibraryFilter()
+        backend.selectDeck(name)
+        cardIndex = 0
+    }
+
+    function confirmDeckSwitch() {
+        if (pendingLibraryDeck.length === 0)
+            return
+        clearLibraryFilter()
+        backend.selectDeck(pendingLibraryDeck)
+        pendingLibraryDeck = ""
+        cardIndex = 0
+        deckSwitchDialog.close()
+    }
+
     function goHome() {
         closeDeckPicker()
+        clearLibraryFilter()
         libraryReturnToStudy = false
         screen = "home"
         helpVisible = false
@@ -167,6 +202,7 @@ ApplicationWindow {
     }
 
     function returnFromLibrary() {
+        clearLibraryFilter()
         screen = "study"
         libraryReturnToStudy = false
         keyHandler.forceActiveFocus()
@@ -919,7 +955,9 @@ ApplicationWindow {
                     event.accepted = true
                     return
                 case Qt.Key_Escape:
-                    if (screen === "library" && libraryReturnToStudy) {
+                    if (screen === "library" && backend.cardFilter.length > 0) {
+                        win.clearLibraryFilter()
+                    } else if (screen === "library" && libraryReturnToStudy) {
                         win.returnFromLibrary()
                     } else if (screen === "study" || screen === "library" || screen === "settings") {
                         goHome()
@@ -1639,11 +1677,13 @@ ApplicationWindow {
 
                                         ListView {
                                             id: deckList
+                                            objectName: "libraryDeckList"
                                             Layout.fillWidth: true
                                             Layout.fillHeight: true
                                             clip: true
                                             spacing: 6
                                             model: backend.deckList
+                                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
                                             delegate: Rectangle {
                                                 id: deckRow
@@ -1698,7 +1738,7 @@ ApplicationWindow {
                                                     anchors.fill: parent
                                                     cursorShape: Qt.PointingHandCursor
                                                     onClicked: {
-                                                        backend.selectDeck(deckRow.modelData.name)
+                                                        win.requestDeckSwitch(deckRow.modelData.name)
                                                         win.cardIndex = 0
                                                     }
                                                 }
@@ -1780,20 +1820,51 @@ ApplicationWindow {
                                             }
                                         }
 
-                                        InputField {
-                                            id: librarySearch
+                                        RowLayout {
                                             Layout.fillWidth: true
-                                            placeholderText: qsTr("Search questions, answers and tags")
-                                            text: backend.cardFilter
-                                            onTextChanged: {
-                                                backend.cardFilter = text
-                                                win.cardIndex = 0
+                                            spacing: 10
+
+                                            InputField {
+                                                id: librarySearch
+                                                objectName: "librarySearch"
+                                                Layout.fillWidth: true
+                                                placeholderText: qsTr("Search questions, answers and tags")
+                                                text: backend.cardFilter
+                                                onTextChanged: {
+                                                    backend.cardFilter = text
+                                                    win.cardIndex = 0
+                                                }
+                                                onAccepted: keyHandler.forceActiveFocus()
+                                                Keys.onEscapePressed: function(event) {
+                                                    if (text.length > 0) {
+                                                        text = ""
+                                                    } else if (libraryReturnToStudy) {
+                                                        win.returnFromLibrary()
+                                                    } else {
+                                                        win.goHome()
+                                                    }
+                                                    event.accepted = true
+                                                }
                                             }
-                                            onAccepted: keyHandler.forceActiveFocus()
-                                            Keys.onEscapePressed: function(event) {
-                                                if (libraryReturnToStudy) win.returnFromLibrary()
-                                                else win.goHome()
-                                                event.accepted = true
+
+                                            Label {
+                                                objectName: "libraryMatchCount"
+                                                visible: backend.cardFilter.length > 0
+                                                text: backend.cardList.length === 1
+                                                      ? qsTr("1 match")
+                                                      : qsTr("%1 matches").arg(backend.cardList.length)
+                                                color: win.muted
+                                                font.pixelSize: 11
+                                            }
+
+                                            LinkButton {
+                                                objectName: "libraryClearSearch"
+                                                visible: backend.cardFilter.length > 0
+                                                text: qsTr("Clear")
+                                                onClicked: {
+                                                    librarySearch.text = ""
+                                                    librarySearch.forceActiveFocus()
+                                                }
                                             }
                                         }
 
@@ -1810,11 +1881,13 @@ ApplicationWindow {
 
                                         ListView {
                                             id: cardView
+                                            objectName: "libraryCardList"
                                             Layout.fillWidth: true
                                             Layout.fillHeight: true
                                             clip: true
                                             spacing: 6
                                             model: backend.cardList
+                                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                                             currentIndex: win.cardIndex
 
                                             delegate: Rectangle {
@@ -3044,6 +3117,62 @@ ApplicationWindow {
                     primary: true
                     label: qsTr("Import")
                     onClicked: importDialog.submit()
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: deckSwitchDialog
+        objectName: "deckSwitchDialog"
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(460, win.width - 40)
+        padding: 24
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle {
+            color: win.panel
+            radius: win.clampedRadius(12)
+            border.width: 1
+            border.color: win.withAlpha(theme.accent, 0.5)
+        }
+        onClosed: {
+            win.pendingLibraryDeck = ""
+            keyHandler.forceActiveFocus()
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 12
+
+            Label {
+                text: qsTr("Switch deck?")
+                color: win.text
+                font.pixelSize: 20
+                font.weight: Font.DemiBold
+            }
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Switching to “%1” ends the current Study session. Ratings already made are saved, and the new session starts fresh.")
+                      .arg(win.pendingLibraryDeck)
+                color: win.soft
+                font.pixelSize: 13
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                ActionButton {
+                    label: qsTr("Cancel")
+                    onClicked: deckSwitchDialog.close()
+                }
+                ActionButton {
+                    objectName: "deckSwitchConfirm"
+                    primary: true
+                    label: qsTr("Switch deck")
+                    onClicked: win.confirmDeckSwitch()
                 }
             }
         }

@@ -88,6 +88,7 @@ private slots:
     void qmlOverlaysFitMinimumWindow();
     void qmlCountScopesSeparateDeckDueAndNew();
     void qmlEmptyStatesOfferCreateAndImport();
+    void qmlLibrarySearchAndDeckSwitch();
     void qmlUndoShortcutsRespectKeyboardOwners();
     void qmlStudyBSelectsCurrentCardInCurrentDeck();
     void qmlStudyBClearsHidingFilterOnlyWhenNeeded();

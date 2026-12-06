@@ -4712,6 +4712,68 @@ void TestBackend::qmlEmptyStatesOfferCreateAndImport() {
         1000));
 }
 
+void TestBackend::qmlLibrarySearchAndDeckSwitch() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Alpha", &error));
+    QVERIFY(backend.createCard("Alpha", "alpha one", "A", "basic", {}, &error));
+    QVERIFY(backend.createCard("Alpha", "alpha two", "A", "basic", {}, &error));
+    QVERIFY(backend.createDeck("Beta", &error));
+    QVERIFY(backend.createCard("Beta", "beta one", "B", "basic", {}, &error));
+    backend.selectDeck("Alpha");
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    QVERIFY(QMetaObject::invokeMethod(view.window, "openLibrary"));
+    QVERIFY(waitForScreen(view, QStringLiteral("library")));
+    QQuickItem *search = view.item(QStringLiteral("librarySearch"));
+    QQuickItem *matches = view.item(QStringLiteral("libraryMatchCount"));
+    QQuickItem *clear = view.item(QStringLiteral("libraryClearSearch"));
+    QVERIFY(search && matches && clear);
+    search->forceActiveFocus();
+    search->setProperty("text", QStringLiteral("alpha"));
+    QVERIFY(QTest::qWaitFor([&] { return backend.cardFilter() == QStringLiteral("alpha"); }, 1000));
+    QVERIFY(QTest::qWaitFor([&] { return matches->isVisible(); }, 1000));
+    QCOMPARE(matches->property("text").toString(), QStringLiteral("2 matches"));
+
+    // The first Escape clears an active search without leaving the screen.
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(QTest::qWaitFor(
+        [&] { return backend.cardFilter().isEmpty() && search->property("text").toString().isEmpty(); }, 1000));
+    QCOMPARE(view.screenName(), QStringLiteral("library"));
+    QVERIFY(!clear->isVisible());
+
+    // The second Escape leaves the Library; the next visit starts unfiltered.
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(waitForScreen(view, QStringLiteral("home")));
+
+    // Switching decks from a Study-opened Library asks before ending the
+    // session, and the session stays live while the question is open.
+    QVERIFY(QMetaObject::invokeMethod(view.window, "startStudy", Q_ARG(QVariant, QStringLiteral("cram"))));
+    QVERIFY(waitForScreen(view, QStringLiteral("study")));
+    QVERIFY(!backend.currentCardId().isEmpty());
+    QTest::keyClick(window, Qt::Key_B);
+    QVERIFY(waitForScreen(view, QStringLiteral("library")));
+    QVERIFY(view.window->property("libraryReturnToStudy").toBool());
+    QVERIFY(QMetaObject::invokeMethod(view.window, "requestDeckSwitch", Q_ARG(QVariant, QStringLiteral("Beta"))));
+    QObject *dialog = window->findChild<QObject *>(QStringLiteral("deckSwitchDialog"));
+    QVERIFY(dialog);
+    QVERIFY(QTest::qWaitFor([&] { return dialog->property("opened").toBool(); }, 1000));
+    QCOMPARE(backend.currentDeck(), QStringLiteral("Alpha"));
+    QVERIFY(!backend.currentCardId().isEmpty());
+    QQuickItem *confirm = view.item(QStringLiteral("deckSwitchConfirm"));
+    QVERIFY(confirm);
+    QVERIFY(QMetaObject::invokeMethod(confirm, "clicked"));
+    QVERIFY(QTest::qWaitFor(
+        [&] { return backend.currentDeck() == QStringLiteral("Beta") && !dialog->property("opened").toBool(); }, 1000));
+}
+
 void TestBackend::qmlUndoShortcutsRespectKeyboardOwners() {
     QTemporaryDir dir;
     Backend backend(dir.path(), dir.filePath("state.db"));
@@ -4906,6 +4968,11 @@ void TestBackend::qmlStudyBFromEmptyStudyOpensUnselectedLibraryAndReturns() {
     QVERIFY(selectedCardId(*fixture.view).isEmpty());
     QCOMPARE(fixture.backend.cardFilter(), QStringLiteral("Q1"));
 
+    // Escape now clears the visible filter before leaving the Library, then a
+    // second Escape returns to the empty Study screen.
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(QTest::qWaitFor([&]() { return fixture.backend.cardFilter().isEmpty(); }, 1000));
+    QCOMPARE(fixture.view->screenName(), QStringLiteral("library"));
     QTest::keyClick(window, Qt::Key_Escape);
     QVERIFY(waitForScreen(*fixture.view, QStringLiteral("study")));
     QVERIFY(waitForVisible(empty, true));
