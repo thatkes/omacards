@@ -3665,3 +3665,61 @@ void TestCli::flagTextAsValueUsesEqualsForm() {
     const QJsonObject stillOne = runCli({"cards", "--deck", "D", "--json"}, decks, database, &code);
     QCOMPARE(stillOne.value(QStringLiteral("cards")).toArray().size(), 1);
 }
+
+void TestCli::headlessCommandsNeverStartMathRendering() {
+    if (!QFileInfo::exists(appBinary()))
+        QSKIP("Build the app before running CLI integration tests.");
+    QTemporaryDir dir;
+    const QString decks = dir.filePath("decks");
+    const QString database = dir.filePath("state.db");
+    const QString fakeBin = dir.filePath("bin");
+    QVERIFY(QDir().mkpath(decks));
+    QVERIFY(QDir().mkpath(fakeBin));
+
+    auto run = [&](const QStringList &args, const QProcessEnvironment &environment, int timeoutMs, int *exitCode,
+                   QByteArray *errors) {
+        QProcess process;
+        process.setProcessEnvironment(environment);
+        process.start(appBinary(), args);
+        if (!process.waitForFinished(timeoutMs)) {
+            process.kill();
+            process.waitForFinished(1000);
+            *exitCode = -1;
+            *errors = process.readAllStandardError();
+            return QByteArray();
+        }
+        *exitCode = process.exitCode();
+        *errors = process.readAllStandardError();
+        return process.readAllStandardOutput();
+    };
+
+    QProcessEnvironment base = cliProcessEnvironment(decks, database);
+    int code = -1;
+    QByteArray errors;
+    const QByteArray seeded =
+        run({"add-card", "--deck", "Math", "--question", "Q \\(x^2\\)", "--answer", "A \\(y^2\\)", "--json"}, base,
+            15000, &code, &errors);
+    QCOMPARE(code, 0);
+    QVERIFY2(!seeded.isEmpty(), errors.constData());
+
+    // A CLI command has no Flashcard to display, so it must never start a TeX
+    // process. A toolchain that blocks would otherwise hold the renderer's
+    // shutdown until its timeout, which made the isolated-probe recipe hang.
+    const QByteArray blockingTool = "#!/bin/sh\nsleep 30\n";
+    for (const QString &tool : {QStringLiteral("tectonic"), QStringLiteral("pdftocairo")}) {
+        QFile file(fakeBin + QLatin1Char('/') + tool);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(blockingTool);
+        file.close();
+        QVERIFY(file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    }
+    QProcessEnvironment probe = base;
+    probe.insert(QStringLiteral("XDG_CACHE_HOME"), dir.filePath("cache"));
+    probe.insert(QStringLiteral("PATH"),
+                 fakeBin + QLatin1Char(':') + QProcessEnvironment::systemEnvironment().value(QStringLiteral("PATH")));
+    const QByteArray output = run({"decks", "--json"}, probe, 5000, &code, &errors);
+    QVERIFY2(code >= 0,
+             qPrintable(QStringLiteral("headless command waited on a math render: %1").arg(QString::fromUtf8(errors))));
+    QCOMPARE(code, 0);
+    QVERIFY(output.contains("Math"));
+}

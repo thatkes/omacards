@@ -4054,13 +4054,22 @@ void TestBackend::qmlStudyShowsMathPlaceholderUntilSvgArrives() {
     QVERIFY(svgFromMathHtml(swapped).contains(QStringLiteral("width=\"120px\" height=\"48px\"")));
     // The apostrophes used to close the alt attribute early, so Qt parsed the
     // finished image as 0x0 and the SVG took its intrinsic size. It must parse
-    // back to the box the placeholder reserved.
-    QCOMPARE(parsedMathImageSize(swapped), reserved);
+    // to a real box. The sticky placeholder box is deliberately not reused:
+    // its Unicode-derived height differs from the SVG's, and stretching the
+    // image into it compressed tall formulas. Keep the reserved width and the
+    // SVG's 120:48 aspect, so the box may get shorter but never distorted.
+    const QSize natural = svgImageSize;
+    const QSize expectedReservedAspect(reserved.width(),
+                                       qRound(reserved.width() * double(natural.height()) / natural.width()));
+    QCOMPARE(parsedMathImageSize(swapped), expectedReservedAspect);
 
     const QSizeF questionSizeAfter(question->property("contentWidth").toReal(),
                                    question->property("contentHeight").toReal());
-    QCOMPARE(questionSizeAfter, questionSizeBefore);
-    QVERIFY(qAbs(answer->mapRectToScene(answer->boundingRect()).top() - answerTopBefore) < 1.0);
+    // Horizontal layout is stable; the image may be shorter than the
+    // placeholder, which moves the answer up instead of stretching the math.
+    QCOMPARE(questionSizeAfter.width(), questionSizeBefore.width());
+    QVERIFY(questionSizeAfter.height() <= questionSizeBefore.height());
+    QVERIFY(answer->mapRectToScene(answer->boundingRect()).top() <= answerTopBefore);
 }
 
 void TestBackend::qmlStudyRecolorsCachedSvgWhenThemeChanges() {

@@ -527,6 +527,40 @@ void TestMathRender::warmRendersMissingExpressionsAndSkipsHits() {
     QCOMPARE(log.count("pdftocairo -svg"), 2);
 }
 
+void TestMathRender::placeholderRenderKeepsSvgAspectRatio() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString bin = dir.filePath("bin");
+    const QString cache = dir.filePath("cache");
+    QVERIFY(QDir().mkpath(bin));
+    QVERIFY(QDir().mkpath(cache));
+    // A tall formula: the first render must keep the SVG's 1:2 aspect ratio
+    // instead of stretching it into the one-line Unicode placeholder box.
+    const QString tallSvg = QStringLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10pt\" height=\"20pt\" "
+                                           "viewBox=\"0 0 10 20\"><g fill=\"rgb(0%, 0%, 0%)\"/></svg>");
+    QVERIFY(writePdfToolchain(bin, tallSvg, true));
+
+    PathGuard pathGuard(bin, PathGuard::Mode::Replace);
+    MathRenderer renderer(cache);
+    QVERIFY(renderer.hasRenderer());
+    QSignalSpy spy(&renderer, &MathRenderer::mathRendered);
+    const QString placeholder = renderer.renderWithPlaceholders("\\(\\frac{a}{b}\\)", "#123456", 2.0);
+    QVERIFY(placeholder.contains(MathRenderer::mathPlaceholderMarker(
+        QFileInfo(renderer.mathSvgPath(QStringLiteral("\\frac{a}{b}"))).completeBaseName())));
+    QVERIFY(spy.wait(5000));
+    const QString html = spy.takeFirst().at(1).toString();
+    QVERIFY(html.startsWith("<img "));
+    const QRegularExpression dimension(R"re(width='(\d+)' height='(\d+)')re");
+    const QRegularExpressionMatch match = dimension.match(html);
+    QVERIFY(match.hasMatch());
+    const double width = match.captured(1).toDouble();
+    const double height = match.captured(2).toDouble();
+    QVERIFY(width > 0);
+    // The cached SVG is 10x20, so the rendered image must be twice as tall as
+    // it is wide; the placeholder box was one text line high.
+    QVERIFY2(qAbs((width / height) - 0.5) < 0.05, qPrintable(QStringLiteral("aspect %1x%2").arg(width).arg(height)));
+}
+
 void TestMathRender::liveRenderAndPrefetchShareOneCacheEntry() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());

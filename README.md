@@ -237,6 +237,8 @@ omacards warm [--deck <deck>] [--json]
 
 To add or refresh the skill, run `omacards skill install`; it writes the copy embedded in the binary to `~/.agents/skills/omacards/SKILL.md`, for both packaged and source installs. Set `OMACARDS_DECKS_DIR` and `OMACARDS_STATE_DB` to isolate data for tests or scripts.
 
+Value flags accept `--flag VALUE` and `--flag=VALUE`; short aliases stay separate-only, and a value that looks like a flag uses the equals form, for example `--question=--json`. A value flag followed by nothing, or by another flag, fails with `Missing value for flag: <flag>` instead of consuming the next flag.
+
 Deck-writing commands (`add-deck`, `add-cards`, `add-card`, `import`, `edit-card` and `delete-card`) reload the file they just wrote and run the same deck checks as `check`. If a write would introduce an Error, the previous file is restored (or a newly created deck is removed), no history entry is recorded, and the command exits 1 with an Error that includes a fix hint. Warnings, such as duplicate questions or unsupported math macros, do not block a write, and decks that already contain Deck issues can still be edited.
 
 ## Deck creation and descriptions

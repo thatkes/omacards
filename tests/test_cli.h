@@ -63,6 +63,7 @@ private slots:
     void valueFlagsRejectMissingValues();
     void configRejectsInvalidValuesWithoutWriting();
     void flagTextAsValueUsesEqualsForm();
+    void headlessCommandsNeverStartMathRendering();
     void warmReportsRenderedAndCached();
     void warmRejectsUnknownAndEmptyDecks();
     void deckFailureMessagesNameCauseAndNextStep();

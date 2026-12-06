@@ -12,6 +12,7 @@ private slots:
     void csvSplitsTagsFromThirdColumn();
     void csvParsesQuotedFieldsWithEscapedQuotes();
     void csvHandlesCrLf();
+    void csvKeepsQuotedMultilineAnswer();
     void csvNamesDeckFromFileNameUnlessOverridden();
     void csvReportsEmptyAndUnreadableFiles();
     void nullResultReturnsFalse();

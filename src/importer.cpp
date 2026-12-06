@@ -35,6 +35,38 @@ QString replaceRegex(const QString &text, const QRegularExpression &expression, 
     return out + text.mid(last);
 }
 
+// Splits on record boundaries that are outside quotes. A quoted Answer may
+// contain the delimiter and continuation newlines, so splitting the file on
+// '\n' first would turn one row into several bogus Cards.
+QStringList splitRecords(const QString &text) {
+    QStringList rows;
+    QString row;
+    bool quoted = false;
+    for (int i = 0; i < text.size(); ++i) {
+        const QChar ch = text.at(i);
+        if (ch == '"') {
+            // Keep the raw spelling: splitDelimited() collapses doubled quotes.
+            row += ch;
+            if (quoted && i + 1 < text.size() && text.at(i + 1) == '"') {
+                row += text.at(++i);
+            } else {
+                quoted = !quoted;
+            }
+        } else if ((ch == '\n' || ch == '\r') && !quoted) {
+            if (ch == '\r' && i + 1 < text.size() && text.at(i + 1) == '\n')
+                ++i;
+            if (!row.isEmpty())
+                rows << row;
+            row.clear();
+        } else {
+            row += ch;
+        }
+    }
+    if (!row.isEmpty())
+        rows << row;
+    return rows;
+}
+
 QStringList splitDelimited(const QString &line, QChar delimiter) {
     QStringList cells;
     QString cell;
@@ -176,7 +208,7 @@ bool csv(const QString &path, const QString &deckName, Result *result, QString *
         return false;
     }
     const QChar delimiter = path.endsWith(".tsv", Qt::CaseInsensitive) ? '\t' : ',';
-    QStringList rows = QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
+    QStringList rows = splitRecords(QString::fromUtf8(file.readAll()));
     if (rows.isEmpty()) {
         if (error)
             *error = tr("No rows in %1").arg(path);

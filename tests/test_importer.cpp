@@ -192,6 +192,25 @@ void TestImporter::csvHandlesCrLf() {
     QCOMPARE(result.cards.at(1).answer, QString("a2"));
 }
 
+void TestImporter::csvKeepsQuotedMultilineAnswer() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("multiline.csv");
+    QVERIFY(writeFile(path, "question,answer,tags\n"
+                            "\"q, one\",\"line1\nline2\",\"t1,t2\"\n"
+                            "second,answer\n"));
+
+    DeckImport::Result result;
+    QString error;
+    QVERIFY(DeckImport::csv(path, {}, &result, &error));
+    QCOMPARE(result.cards.size(), 2);
+    QCOMPARE(result.skipped, 0);
+    QCOMPARE(result.cards.at(0).question, QString("q, one"));
+    QCOMPARE(result.cards.at(0).answer, QString("line1\nline2"));
+    QCOMPARE(result.cards.at(0).tags, QStringList({"t1", "t2"}));
+    QCOMPARE(result.cards.at(1).question, QString("second"));
+    QCOMPARE(result.cards.at(1).answer, QString("answer"));
+}
+
 void TestImporter::csvNamesDeckFromFileNameUnlessOverridden() {
     QTemporaryDir dir;
     const QString path = dir.filePath("My Deck.csv");

@@ -22,6 +22,7 @@ private slots:
     void cachedSvgSkipsSecondToolchainRun();
     void invalidInkNormalizesToBlack();
     void warmRendersMissingExpressionsAndSkipsHits();
+    void placeholderRenderKeepsSvgAspectRatio();
     void liveRenderAndPrefetchShareOneCacheEntry();
     void failedQueuedRendersDoNotBlockLaterPrefetches();
 };

@@ -35,6 +35,14 @@ bool mathCacheOnly() {
     return value == "1" || value == "true";
 }
 
+// CLI commands run under QCoreApplication and never display a Flashcard, so
+// placeholder markup and prefetching have no consumer there. Rendering them
+// would start a TeX process (possibly a bundle download) whose shutdown the
+// renderer waits for, which made headless commands look hung on a cold cache.
+bool hasDisplay() {
+    return qobject_cast<QGuiApplication *>(QCoreApplication::instance()) != nullptr;
+}
+
 const QRegularExpression &mathPattern() {
     static const QRegularExpression pattern(R"re(\\\((.*?)\\\)|\$\$(.*?)\$\$)re",
                                             QRegularExpression::DotMatchesEverythingOption);
@@ -327,6 +335,8 @@ QString MathRenderer::mathPlaceholderMarker(const QString &key) {
 }
 
 QString MathRenderer::renderWithPlaceholders(const QString &text, const QString &ink, double scale) {
+    if (!hasDisplay())
+        return renderPlain(text);
     if (!hasRenderer())
         return render(text, ink, scale);
     return mapMath(
@@ -352,6 +362,8 @@ QString MathRenderer::renderWithPlaceholders(const QString &text, const QString 
 }
 
 void MathRenderer::prefetch(const QString &text, const QString &ink, double scale) {
+    if (!hasDisplay())
+        return;
     if (!hasRenderer())
         return;
     // Ink no longer affects which file is rendered; it stays on the request so
@@ -633,12 +645,23 @@ QString MathRenderer::mathImageHtml(const QString &path, const QString &expressi
     const QString source = colorizedSvgUri(path, ink);
     if (source.isEmpty())
         return {};
-    // A queued request carries the box its placeholder reserved. Keep that box
-    // even when the new SVG's logical size disagrees: Qt draws the SVG into the
-    // element using its viewBox, while the surrounding layout keeps the box.
-    // Renders with no placeholder (cached display, preview, warming) size from
-    // the SVG, which preserves its aspect ratio.
-    const QSize pixels = reservedSize.isEmpty() ? reservedMathSize(expression, scale, path) : reservedSize;
+    // A queued request carries the box its placeholder reserved from the
+    // Unicode fallback's text metrics. That box can be much wider or shorter
+    // than the TeX result, and drawing the SVG into it stretched tall formulas
+    // (fractions) flat on their first render. Keep the reserved width as the
+    // budget but scale the SVG uniformly inside it, so the height can grow to
+    // the formula's real aspect ratio instead of being compressed.
+    QSize pixels = reservedSize.isEmpty() ? reservedMathSize(expression, scale, path) : reservedSize;
+    if (!reservedSize.isEmpty()) {
+        const QSize logical = svgPixelSize(path);
+        if (!logical.isEmpty()) {
+            const QSize natural(qRound(logical.width() * scale), qRound(logical.height() * scale));
+            if (natural.width() > 0 && natural.height() > 0) {
+                const double fit = qMin(1.0, double(reservedSize.width()) / natural.width());
+                pixels = QSize(qMax(1, qRound(natural.width() * fit)), qMax(1, qRound(natural.height() * fit)));
+            }
+        }
+    }
     // toHtmlEscaped() leaves apostrophes literal, which would close this
     // single-quoted attribute. Qt then loses the width and height that follow.
     const QString alt = expression.toHtmlEscaped().replace(QLatin1Char('\''), QStringLiteral("&#39;"));
