@@ -293,26 +293,47 @@ QVector<DeckIssue> lintBytes(const QString &path, const QByteArray &bytes) {
                              .arg(questionLine(card.question, 1));
             issues << issue;
         }
-        const auto addMathWarnings = [&](const QString &field, const QString &text) {
+        // One issue per Card and macro, naming every field it appears in: an
+        // unsupported \foo in both Q and A is one problem, not two.
+        QStringList mathOrder;
+        QHash<QString, QStringList> mathFields;
+        const auto collectMathWarnings = [&](const QString &field, const QString &text) {
             for (const QString &message : math.warnings(text)) {
-                DeckIssue issue;
-                issue.path = path;
-                issue.card = card.id;
-                issue.line = line;
-                issue.message = QStringLiteral("Math warning in %1: %2").arg(field, message);
-                issue.hint = QStringLiteral("Use supported macros, or install tectonic for LaTeX rendering.");
-                issues << issue;
+                if (!mathFields.contains(message))
+                    mathOrder << message;
+                QStringList &fields = mathFields[message];
+                if (!fields.contains(field))
+                    fields << field;
             }
         };
-        addMathWarnings(QStringLiteral("question"), card.question);
-        addMathWarnings(QStringLiteral("answer"), card.answer);
+        collectMathWarnings(QStringLiteral("question"), card.question);
+        collectMathWarnings(QStringLiteral("answer"), card.answer);
+        for (const QString &message : mathOrder) {
+            DeckIssue issue;
+            issue.path = path;
+            issue.card = card.id;
+            issue.line = line;
+            issue.message =
+                QStringLiteral("Math warning in %1: %2").arg(mathFields.value(message).join(" and "), message);
+            issue.hint = QStringLiteral("Use supported macros, or install tectonic for LaTeX rendering.");
+            issues << issue;
+        }
+        // A Cloze card with no blank has nothing to reveal, so it is an Error
+        // and the import or write that would create it fails right away.
         if (card.type.kind == CardType::Cloze && !hasClozeMarker(card.question)) {
             DeckIssue issue;
             issue.path = path;
             issue.card = card.id;
             issue.line = line;
-            issue.message = QStringLiteral("Cloze card has no marker");
-            issue.hint = QStringLiteral("Write a marker like {{c1::answer}} in Q, or change the card type.");
+            issue.severity = QStringLiteral("error");
+            const int column = clozeProblemColumn(card.question);
+            if (column > 0) {
+                issue.message = QStringLiteral("Cloze marker has an unbalanced brace at column %1").arg(column);
+                issue.hint = QStringLiteral("Balance every { inside the answer, e.g. {{c1::\\(\\frac{a}{b}\\)}}.");
+            } else {
+                issue.message = QStringLiteral("Cloze card has no marker");
+                issue.hint = QStringLiteral("Write a marker like {{c1::answer}} in Q, or change the card type.");
+            }
             issues << issue;
         }
     }
@@ -396,16 +417,101 @@ bool save(const Deck &deck, QByteArray *written, QString *error) {
     return true;
 }
 
+namespace {
 // A marker is {{cN::answer}} with an optional second :: segment for a hint.
-// The answer may contain a single colon; the hint may contain any non-brace
-// text. Keeping one pattern here makes detection and display agree.
-static const QRegularExpression &clozeMarker() {
-    static const QRegularExpression marker(R"re(\{\{c\d+::((?:[^:}\r\n]|:(?!:))+)(?:::[^}\r\n]*)?\}\})re");
-    return marker;
+// The answer may hold balanced braces: LaTeX groups such as \frac{a}{b} and
+// ^{n-1} are ordinary Cloze answers. A regular expression cannot bound that,
+// so the scan walks the marker and tracks brace depth. Every consumer shares
+// this one scan, so detection, display and lint cannot disagree.
+struct ClozeMarker {
+    int begin = 0;       // index of the opening "{{"
+    int end = 0;         // index one past the closing "}}"
+    int answerBegin = 0; // start of the payload
+    int answerEnd = 0;   // end of the payload, before any ::hint
+};
+
+struct ClozeScan {
+    QVector<ClozeMarker> markers;
+    int problemOffset = -1; // opening brace of a marker that never closed
+};
+
+// True at an opener whose digits and :: have the expected shape; payloadStart
+// then points at the first character of the answer.
+bool startsCloze(const QString &text, int at, int *payloadStart) {
+    if (at + 4 >= text.size() || text.at(at) != QLatin1Char('{') || text.at(at + 1) != QLatin1Char('{'))
+        return false;
+    if (text.at(at + 2) != QLatin1Char('c'))
+        return false;
+    int i = at + 3;
+    const int digitsStart = i;
+    while (i < text.size() && text.at(i).isDigit())
+        ++i;
+    if (i == digitsStart || i + 1 >= text.size() || text.at(i) != QLatin1Char(':') ||
+        text.at(i + 1) != QLatin1Char(':'))
+        return false;
+    if (payloadStart)
+        *payloadStart = i + 2;
+    return true;
 }
 
+ClozeScan scanCloze(const QString &text) {
+    ClozeScan scan;
+    int i = 0;
+    while (i + 3 < text.size()) {
+        int payloadStart = 0;
+        if (!startsCloze(text, i, &payloadStart)) {
+            ++i;
+            continue;
+        }
+        int depth = 0;
+        int answerEnd = -1;
+        int end = -1;
+        for (int p = payloadStart; p < text.size(); ++p) {
+            const QChar ch = text.at(p);
+            if (ch == QLatin1Char('\n') || ch == QLatin1Char('\r'))
+                break; // a marker never spans a line
+            if (ch == QLatin1Char('{')) {
+                ++depth;
+            } else if (ch == QLatin1Char('}')) {
+                if (depth > 0) {
+                    --depth;
+                } else if (p + 1 < text.size() && text.at(p + 1) == QLatin1Char('}')) {
+                    if (answerEnd < 0)
+                        answerEnd = p;
+                    end = p + 2;
+                    break;
+                } else {
+                    break; // one } cannot close a marker
+                }
+            } else if (ch == QLatin1Char(':') && depth == 0 && answerEnd < 0 && p + 1 < text.size() &&
+                       text.at(p + 1) == QLatin1Char(':')) {
+                // The first top-level :: ends the payload; the rest is a hint.
+                answerEnd = p;
+                ++p;
+            }
+        }
+        if (end < 0) {
+            if (scan.problemOffset < 0)
+                scan.problemOffset = i;
+            // Resume inside the opener so a later marker still parses and one
+            // broken marker is reported once.
+            i += 2;
+            continue;
+        }
+        ClozeMarker marker;
+        marker.begin = i;
+        marker.end = end;
+        marker.answerBegin = payloadStart;
+        marker.answerEnd = answerEnd < 0 ? end - 2 : answerEnd;
+        scan.markers << marker;
+        i = end;
+    }
+    return scan;
+}
+} // namespace
+
 bool hasClozeMarker(const QString &question) {
-    return clozeMarker().match(question).hasMatch();
+    return !scanCloze(question).markers.isEmpty();
 }
 
 // Cloze cards keep the full sentence in Q and the answer is derived from the
@@ -413,8 +519,18 @@ bool hasClozeMarker(const QString &question) {
 // one ellipsis in brackets: the old dotted run showed how long the answer was
 // and read as punctuation rather than a gap.
 static QString hideCloze(const QString &text) {
-    return replaceMatches(text, clozeMarker(),
-                          [](const QRegularExpressionMatch &) { return QStringLiteral("[\u2026]"); });
+    const ClozeScan scan = scanCloze(text);
+    if (scan.markers.isEmpty())
+        return text;
+    QString result;
+    int copied = 0;
+    for (const ClozeMarker &marker : scan.markers) {
+        result += text.mid(copied, marker.begin - copied);
+        result += QStringLiteral("[\u2026]");
+        copied = marker.end;
+    }
+    result += text.mid(copied);
+    return result;
 }
 
 // The Answer of a Cloze card is the text its blanks hide. The Question already
@@ -422,10 +538,30 @@ static QString hideCloze(const QString &text) {
 // markers read as a short list in marker order.
 static QString clozeAnswers(const QString &text) {
     QStringList answers;
-    auto matches = clozeMarker().globalMatch(text);
-    while (matches.hasNext())
-        answers << matches.next().captured(1).trimmed();
+    for (const ClozeMarker &marker : scanCloze(text).markers)
+        answers << text.mid(marker.answerBegin, marker.answerEnd - marker.answerBegin).trimmed();
     return answers.join(QStringLiteral(" \u00B7 "));
+}
+
+int clozeProblemColumn(const QString &text) {
+    const int offset = scanCloze(text).problemOffset;
+    return offset < 0 ? 0 : offset + 1;
+}
+
+QString normalizeClozeMarkers(const QString &text) {
+    const ClozeScan scan = scanCloze(text);
+    if (scan.markers.isEmpty())
+        return text;
+    QString result;
+    int copied = 0;
+    for (const ClozeMarker &marker : scan.markers) {
+        result += text.mid(copied, marker.begin - copied);
+        result += QStringLiteral("{{c1::%1}}")
+                      .arg(text.mid(marker.answerBegin, marker.answerEnd - marker.answerBegin).trimmed());
+        copied = marker.end;
+    }
+    result += text.mid(copied);
+    return result;
 }
 
 QString contentHash(const Card &card) {

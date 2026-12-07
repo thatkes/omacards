@@ -19,7 +19,10 @@ private slots:
     void deckSafeFileNameSanitizes();
     void deckSaveRoundTripsAndRejectsEmptyPath();
     void deckLintReportsDeckIssues();
-    void deckLintWarnsWhenClozeHasNoMarker();
+    void deckLintRejectsClozeWithoutMarker();
+    void deckLintNamesTheUnbalancedClozeBrace();
+    void deckLintDedupesMathWarningsPerCard();
+    void clozeMarkersAllowNestedBraces();
     void deckLintFileMatchesDirectoryLint();
     void deckLintFlagsMalformedContinuationAsError();
     void deckLintBytesMatchesLintFileWithoutReading();

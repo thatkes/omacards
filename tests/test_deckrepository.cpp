@@ -247,15 +247,16 @@ void TestDeckRepository::createCardsKeepsClozeAnswersDerivedFromQuestion() {
     QCOMPARE(deck->cards.first().answer, QString());
     QCOMPARE(DeckIO::displayAnswer(deck->cards.first()), QString("cat"));
 
-    // The repository only owns the answer rule: an explicit Cloze with no
-    // marker is storable, and the CLI check and Deck lint own that warning.
+    // A Cloze card with no marker has no blank to reveal, so the write that
+    // would create it fails instead of storing a dead card.
     CardDraft unmarked;
     unmarked.question = "Plain question";
     unmarked.type = "cloze";
     error.clear();
-    QVERIFY(f.repo.createCards("Unmarked", &f.current, {unmarked}, nullptr, nullptr, &error));
-    QVERIFY2(error.isEmpty(), qPrintable(error));
-    QVERIFY(f.repo.deckByName("Unmarked"));
+    QVERIFY(!f.repo.createCards("Unmarked", &f.current, {unmarked}, nullptr, nullptr, &error));
+    QVERIFY2(error.contains(QStringLiteral("Cloze card has no marker")), qPrintable(error));
+    const Deck *unmarkedDeck = f.repo.deckByName("Unmarked");
+    QVERIFY(!unmarkedDeck || unmarkedDeck->cards.isEmpty());
 }
 
 void TestDeckRepository::createCardsCreatesDeckWithDescription() {
@@ -332,7 +333,7 @@ void TestDeckRepository::createCardsCanonicalizesAndRejectsTypes() {
     empty.answer = "A";
     empty.type = "";
     CardDraft cloze;
-    cloze.question = "C";
+    cloze.question = "C {{c1::blank}}";
     cloze.answer = "A";
     cloze.type = "cloze";
 

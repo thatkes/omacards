@@ -59,8 +59,15 @@ bool save(const Deck &deck, QByteArray *written, QString *error = nullptr);
 QString cardId(const Card &card);
 QString contentHash(const Card &card);
 QString safeFileName(const QString &name);
-// True when the Question holds at least one well-formed Cloze marker.
+// True when the Question holds at least one well-formed Cloze marker. A marker
+// payload may hold balanced braces, so \frac{a}{b} and ^{n-1} are Cloze text.
 bool hasClozeMarker(const QString &question);
+// 1-based column of the first marker that opened but never closed, or 0 when
+// the text holds no marker-looking opener at all.
+int clozeProblemColumn(const QString &text);
+// Drop any ::hint and number every marker as c1, keeping payload braces
+// intact. Anki imports use this so their cloze shape matches the Deck format.
+QString normalizeClozeMarkers(const QString &text);
 QString displayQuestion(const Card &card);
 QString displayAnswer(const Card &card);
 } // namespace DeckIO

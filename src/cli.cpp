@@ -602,6 +602,8 @@ QString usage() {
                           "  omacards decks [--json]          List decks\n"
                           "  omacards decks current [--json]  Show the Current deck\n"
                           "  omacards use-deck NAME [--json] Choose the Current deck\n"
+                          "  omacards validate PATH [--strict] [--json]\n"
+                          "                                   Check a deck file without writing it\n"
                           "  omacards cards [--deck D] [--json]\n"
                           "  omacards search TERM [--deck D] [--json]\n"
                           "  omacards preview --deck D [--card ID] [--format text|html|markdown] [--json]\n"
@@ -803,6 +805,41 @@ int run(const QStringList &arguments) {
             fprintf(stdout, "%s\n", qPrintable(skillStatusText(status)));
         }
         return 0;
+    }
+
+    // A dry run for a Deck file the user is writing or about to import. It runs
+    // before Backend exists, so it writes nothing: not the file, the Deck
+    // directory or the state database.
+    if (options.command == "validate") {
+        if (options.path.isEmpty())
+            return fail(QObject::tr("Name a deck file: omacards validate PATH"), options.json);
+        const QString path = QFileInfo(options.path).absoluteFilePath();
+        if (!QFileInfo(path).isFile())
+            return fail(QObject::tr("Cannot read deck file: %1").arg(path), options.json);
+
+        const DeckIssueReport report = deckIssueReportForFile(path);
+        const Deck deck = DeckIO::load(path);
+        const bool strictPassed = !options.strict || report.entries.isEmpty();
+
+        QJsonObject object;
+        object.insert("ok", report.errors == 0);
+        if (options.strict)
+            object.insert("strictPassed", strictPassed);
+        object.insert("path", path);
+        object.insert("cards", deck.cards.size());
+        object.insert("issues", report.entries);
+        object.insert("issueCounts", issueCountsJson(report));
+
+        QString human = QObject::tr("%1 · %2 cards · %3 errors · %4 warnings")
+                            .arg(QFileInfo(path).fileName())
+                            .arg(deck.cards.size())
+                            .arg(report.errors)
+                            .arg(report.warnings);
+        if (!report.lines.isEmpty())
+            human += QLatin1String("\n") + report.lines.join(QLatin1String("\n"));
+        write(object, options.json, human);
+        // Any Error fails the command; --strict also fails on warnings.
+        return report.errors == 0 && strictPassed ? 0 : 1;
     }
 
     auto ownedBackend = Backend::fromEnvironment();

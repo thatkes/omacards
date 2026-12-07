@@ -93,6 +93,7 @@ omacards skill install [--json]
 omacards skill status [--json]
 omacards stats [--json]
 omacards use-deck <deck> [--json]
+omacards validate <file> [--strict] [--json]
 omacards warm [-d <deck>] [--json]
 ```
 
@@ -107,7 +108,18 @@ omitted because the reveal comes from the marker at display time. A marker
 alone sets the type after #186; an explicit `--type` still wins. Type values
 are lowercase: `basic` or `cloze`. Multiple markers keep their numbers, and
 `{{c1::answer::hint}}` drops the `::hint` for both Anki imports and hand-written
-cards.
+cards. A payload may hold balanced braces, so `{{c1::\(\frac{a}{b}\)}}` and
+`{{c1::x^{n-1}}}` are valid Cloze text; a marker that never closes is an error
+and `omacards validate` reports its column.
+
+Validate a file you are writing without touching any Deck or the Store:
+
+```sh
+omacards validate ~/draft.txt --json
+```
+
+It prints the parsed card count and every Deck issue, exits 0 when there are no
+errors, and `--strict` also fails on warnings.
 
 ```sh
 omacards add-card --deck Spanish -q 'The {{c1::cat}} sleeps.' --json

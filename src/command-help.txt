@@ -133,6 +133,11 @@ Purpose: Choose the Current deck.
 Flags: NAME, [--json], --help, -h
 Example: omacards use-deck Calculus --json
 
+Path: validate
+Purpose: Check a deck file without writing it: parse, lint and math warnings, with no Deck, Store or file change.
+Flags: PATH, [--strict], [--json], --help, -h
+Example: omacards validate ~/draft.txt --json
+
 Path: warm
 Purpose: Render a Deck's math SVGs ahead of study.
 Flags: --deck D, [--json], --help, -h
