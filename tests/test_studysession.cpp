@@ -552,14 +552,14 @@ void TestStudySession::successfulReviewRefreshesPlanner() {
     QVERIFY(fixture.prepare("Refresh", {"Q1", "Q2", "Q3"}, &error));
     const Card card = fixture.repo.deckByName("Refresh")->cards.first();
     QCOMPARE(fixture.planner.stateFor(card).reps, 0);
-    QCOMPARE(fixture.planner.newCount(), 3);
+    QCOMPARE(fixture.planner.counts(CountScope::allDecks()).newAvailable, 3);
 
     QVERIFY(fixture.session.rate(Rating::Good, Config::kDefaultRetention));
 
     // The module wrote straight to the Store; only a refresh can make the
     // planner's snapshot see the new Scheduling state and its New-card budget.
     QCOMPARE(fixture.planner.stateFor(card).reps, 1);
-    QCOMPARE(fixture.planner.newCount(), 2);
+    QCOMPARE(fixture.planner.counts(CountScope::allDecks()).newAvailable, 2);
     QCOMPARE(fixture.session.dueCount(), 2);
     const QVariantMap row = fixture.planner.cardList("Refresh", "Q1", "new", "due").first().toMap();
     QCOMPARE(row.value("reps").toInt(), 1);
@@ -585,7 +585,7 @@ void TestStudySession::goodRatingWithFailedRefreshPinsErrorAndDegradedValues() {
 
     // A failed refresh invalidates the snapshot: the successful write cannot
     // leave a usable plan behind, so Q2 shows the degraded values.
-    QCOMPARE(fixture.planner.availableCount(), 0);
+    QCOMPARE(fixture.planner.counts(CountScope::allDecks()).dueNow(), 0);
     QCOMPARE(fixture.session.dueCount(), 0);
     QVERIFY(fixture.session.status().contains(QStringLiteral("predicted recall 100%")));
 }
@@ -608,7 +608,7 @@ void TestStudySession::againRatingWithFailedRefreshKeepsPendingRepeat() {
     QVERIFY(fixture.session.rate(Rating::Good, Config::kDefaultRetention));
     QCOMPARE(fixture.ratingStore.logCount(), 2);
     QCOMPARE(errorSpy.count(), 2); // both refreshes after recording fail
-    QCOMPARE(fixture.planner.availableCount(), 0);
+    QCOMPARE(fixture.planner.counts(CountScope::allDecks()).dueNow(), 0);
     QCOMPARE(fixture.session.dueCount(), 1); // only the Pending repeat remains
     QVERIFY(fixture.session.hasCard());
     QVERIFY(fixture.session.question().contains(QStringLiteral("Q1")));

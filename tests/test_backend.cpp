@@ -562,7 +562,7 @@ void TestBackend::backendAppliesDayStartToDueCards() {
         QVERIFY(Config::isDueByDay(state.due, QDateTime::currentMSecsSinceEpoch(), 0));
         QVERIFY(midnightList.first().toMap().value("isDue").toBool());
         QCOMPARE(midnightList.first().toMap().value("dueText").toString(), QString("due now"));
-        QCOMPARE(backend.availableCount(), 1);
+        QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 1);
 
         backend.setDayStartHour(3);
         QCOMPARE(backend.dayStartHour(), 3);
@@ -570,7 +570,7 @@ void TestBackend::backendAppliesDayStartToDueCards() {
         const QVariantList shiftedList = backend.cardList();
         QCOMPARE(shiftedList.size(), 1);
         QCOMPARE(shiftedList.first().toMap().value("isDue").toBool(), dueAtThree);
-        QCOMPARE(backend.availableCount(), dueAtThree ? 1 : 0);
+        QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), dueAtThree ? 1 : 0);
     }
     Backend reopened(dir.path(), database);
     QString error;
@@ -2873,11 +2873,11 @@ void TestBackend::backendAppliesNewCardLimit() {
         for (int i = 0; i < 5; ++i)
             QVERIFY(backend.createCard("Limit", QString("Q%1").arg(i), "A", "basic", {}, &error));
         backend.selectDeck("Limit");
-        QCOMPARE(backend.countDue(), 5);
-        QCOMPARE(backend.availableCount(), 5);
+        QCOMPARE(backend.counts(CountScope::allDecks()).totalDue(), 5);
+        QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 5);
 
         backend.setNewCardAllowance(2);
-        QCOMPARE(backend.availableCount(), 2);
+        QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 2);
         QCOMPARE(backend.dueCount(), 2);
         QCOMPARE(backend.reviewSummary().newCardsOnStudyDay, 0);
 
@@ -2886,11 +2886,11 @@ void TestBackend::backendAppliesNewCardLimit() {
         backend.reveal();
         backend.rate(3);
         QCOMPARE(backend.reviewSummary().newCardsOnStudyDay, 2);
-        QCOMPARE(backend.availableCount(), 0);
+        QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 0);
         QCOMPARE(backend.dueCount(), 0);
 
         backend.setNewCardAllowance(3);
-        QCOMPARE(backend.availableCount(), 1);
+        QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 1);
         backend.setDesiredRetention(0.85);
     }
     Backend reopened(dir.path(), database);
@@ -3009,7 +3009,7 @@ void TestBackend::qmlReviewActionAddsSessionOnlyNewCards() {
         QVERIFY(reopened.initialize(&error));
         QCOMPARE(reopened.reviewSummary().total, ratingsBefore);
         QCOMPARE(reopened.newCardsOnStudyDay(QStringLiteral("Study")), newUsedBefore);
-        QCOMPARE(reopened.availableCount(QStringLiteral("Study")), 0);
+        QCOMPARE(reopened.counts(CountScope::deck(QStringLiteral("Study"))).dueNow(), 0);
         QVariantMap queuedCard;
         for (const QVariant &entry : reopened.cardList()) {
             const QVariantMap map = entry.toMap();
@@ -3256,7 +3256,7 @@ void TestBackend::unreadableStateDoesNotTreatEveryCardAsNew() {
 
     backend.refresh();
     QCOMPARE(backend.totalCards(), 1);
-    QCOMPARE(backend.availableCount(), 0);
+    QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 0);
     QCOMPARE(backend.newCount(), 0);
     QCOMPARE(backend.dueCount(), 0);
     QVERIFY(!backend.hasCard());
@@ -3282,7 +3282,7 @@ void TestBackend::deckCountsMatchLibrarySummaries() {
     QCOMPARE(backend.deckNew(), 2);
     QCOMPARE(backend.deckDue(), 2);
     QCOMPARE(backend.newCount(), 2);
-    QCOMPARE(backend.availableCount(), 4); // two New cards left in each Deck
+    QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 4); // two New cards left in each Deck
 }
 
 void TestBackend::deckCreationRejectsSanitizedPathCollision() {
@@ -3824,9 +3824,9 @@ void TestBackend::deckSummariesAndSearchFilterByDeck() {
     QVERIFY(!summaries.at(0).toMap().value("isCurrent").toBool());
     QVERIFY(summaries.at(1).toMap().value("isCurrent").toBool());
 
-    QCOMPARE(backend.availableCount("Alpha"), 2);
-    QCOMPARE(backend.availableCount("Beta"), 1);
-    QCOMPARE(backend.availableCount(), 3);
+    QCOMPARE(backend.counts(CountScope::deck("Alpha")).dueNow(), 2);
+    QCOMPARE(backend.counts(CountScope::deck("Beta")).dueNow(), 1);
+    QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 3);
 
     QCOMPARE(backend.searchCards("question").size(), 2);
     QCOMPARE(backend.searchCards("question", "Alpha").size(), 1);
@@ -5393,12 +5393,12 @@ void TestBackend::backendPausesSuspendsAndDeletesCards() {
     for (int i = 0; i < 3; ++i)
         QVERIFY(backend.createCard("Actions", QString("Q%1").arg(i), "A", "basic", {}, &error));
     backend.selectDeck("Actions");
-    QCOMPARE(backend.availableCount(), 3);
+    QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 3);
 
     const QString paused = backend.currentCardId();
     QVERIFY(!paused.isEmpty());
     backend.pauseCurrentCard();
-    QCOMPARE(backend.availableCount(), 2);
+    QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 2);
     QVERIFY(backend.currentCardId() != paused);
     const CardFlag pauseFlag = backend.store().cardFlags().value(paused);
     QVERIFY(pauseFlag.pausedUntil > QDateTime::currentMSecsSinceEpoch());
@@ -5406,17 +5406,17 @@ void TestBackend::backendPausesSuspendsAndDeletesCards() {
     const QString suspended = backend.currentCardId();
     backend.suspendCurrentCard();
     QCOMPARE(backend.deckSuspended(), 1);
-    QCOMPARE(backend.availableCount(), 1);
+    QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 1);
     QVERIFY(backend.currentCardId() != suspended);
 
     backend.unsuspendAllCards();
     QCOMPARE(backend.deckSuspended(), 0);
-    QCOMPARE(backend.availableCount(), 2); // the paused Card stays out for today
+    QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 2); // the paused Card stays out for today
 
     const QString deleted = backend.currentCardId();
     QVERIFY(!deleted.isEmpty());
     backend.removeCurrentCard();
-    QCOMPARE(backend.availableCount(), 1);
+    QCOMPARE(backend.counts(CountScope::allDecks()).dueNow(), 1);
     QCOMPARE(backend.cardList().size(), 2);
 }
 

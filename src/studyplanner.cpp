@@ -249,50 +249,6 @@ DeckCounts StudyPlanner::counts(const CountScope &scope) const {
     return total;
 }
 
-int StudyPlanner::countDue(const QString &deckName) const {
-    return counts(scopeFor(deckName)).totalDue();
-}
-
-int StudyPlanner::availableCount(const QString &deckName) const {
-    return counts(scopeFor(deckName)).dueNow();
-}
-
-int StudyPlanner::newCount(const QString &deckName) const {
-    return counts(scopeFor(deckName)).newAvailable;
-}
-
-int StudyPlanner::deckDue(int deckIndex) const {
-    const QVector<Deck> &allDecks = decks();
-    if (deckIndex < 0 || deckIndex >= allDecks.size())
-        return 0;
-    return counts(CountScope::deck(allDecks.at(deckIndex).name)).dueNow();
-}
-
-int StudyPlanner::deckNew(int deckIndex) const {
-    const QVector<Deck> &allDecks = decks();
-    if (deckIndex < 0 || deckIndex >= allDecks.size())
-        return 0;
-    return counts(CountScope::deck(allDecks.at(deckIndex).name)).newAvailable;
-}
-
-int StudyPlanner::scheduledDueCount(const QString &deckName) const {
-    return counts(scopeFor(deckName)).scheduledDue;
-}
-
-int StudyPlanner::deckScheduledDue(int deckIndex) const {
-    const QVector<Deck> &allDecks = decks();
-    if (deckIndex < 0 || deckIndex >= allDecks.size())
-        return 0;
-    return counts(CountScope::deck(allDecks.at(deckIndex).name)).scheduledDue;
-}
-
-int StudyPlanner::deckScheduled(int deckIndex) const {
-    const QVector<Deck> &allDecks = decks();
-    if (deckIndex < 0 || deckIndex >= allDecks.size())
-        return 0;
-    return counts(CountScope::deck(allDecks.at(deckIndex).name)).scheduledTotal;
-}
-
 QVector<Card> StudyPlanner::dueCards(const QString &deckName) const {
     const Availability available = availability(deckName);
     QVector<Card> cards = available.due;

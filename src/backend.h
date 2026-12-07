@@ -166,10 +166,6 @@ public:
     static constexpr double maxDesiredRetention() { return Config::kMaxRetention; }
     // The read surface the adapters share: one record per requested scope.
     DeckCounts counts(const CountScope &scope) const { return m_planner.counts(scope); }
-    // Temporary migration shims, removed once every caller names its scope.
-    [[deprecated("use counts(CountScope)")]] int availableCount(const QString &deckName = {}) const {
-        return m_planner.counts(deckName.isEmpty() ? CountScope::allDecks() : CountScope::deck(deckName)).dueNow();
-    }
     QVariantList deckSummaries() const;
     // Same summaries as deckSummaries(), ordered for the deck selector:
     // Current deck first, then last-studied order, then file order.
@@ -178,9 +174,6 @@ public:
     ReviewSummary reviewSummary() const { return m_store.summary(m_dayStartHour); }
 
     QVector<Deck> allDecks() const { return m_deckRepo.decks(); }
-    [[deprecated("use counts(CountScope)")]] int countDue(const QString &deckName = {}) const {
-        return m_planner.counts(deckName.isEmpty() ? CountScope::allDecks() : CountScope::deck(deckName)).totalDue();
-    }
     QVector<Card> dueCards(const QString &deckName = {}) const { return m_planner.dueCards(deckName); }
     QVector<Card> searchCards(const QString &text, const QString &deckName = {}) const {
         return m_deckRepo.searchCards(text, deckName);

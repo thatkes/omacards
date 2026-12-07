@@ -136,14 +136,13 @@ void TestStudyPlanner::noDecksIsSafe() {
     QVERIFY(filtered.due.isEmpty());
     QVERIFY(filtered.newCards.isEmpty());
 
-    QCOMPARE(planner.countDue(), 0);
-    QCOMPARE(planner.countDue("Missing"), 0);
-    QCOMPARE(planner.availableCount(), 0);
-    QCOMPARE(planner.newCount(), 0);
-    QCOMPARE(planner.deckDue(-1), 0);
-    QCOMPARE(planner.deckNew(-1), 0);
-    QCOMPARE(planner.deckDue(0), 0);
-    QCOMPARE(planner.deckNew(99), 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).totalDue(), 0);
+    QCOMPARE(planner.counts(CountScope::deck("Missing")).totalDue(), 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).dueNow(), 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 0);
+    // No Deck id resolves, so a scoped record is all zeros.
+    QCOMPARE(planner.counts(CountScope::deck("Missing")).dueNow(), 0);
+    QCOMPARE(planner.counts(CountScope::deck("Missing")).newAvailable, 0);
     QVERIFY(planner.dueCards().isEmpty());
     QVERIFY(planner.dueCards("Missing").isEmpty());
 
@@ -215,8 +214,8 @@ void TestStudyPlanner::refreshReadsStatesAndHashes() {
     verifyEmptyState(planner.stateFor(absent)); // id has no sidecar row
 
     QCOMPARE(planner.availability().due.size(), 1);
-    QCOMPARE(planner.newCount(), 2);
-    QCOMPARE(planner.availableCount(), 3);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 2);
+    QCOMPARE(planner.counts(CountScope::allDecks()).dueNow(), 3);
 }
 
 void TestStudyPlanner::refreshUsesOneCombinedSchedulingRead() {
@@ -258,8 +257,8 @@ void TestStudyPlanner::refreshUsesOneCombinedSchedulingRead() {
     edited.answer = QStringLiteral("Changed");
     verifyEmptyState(planner.stateFor(edited));
     QCOMPARE(planner.availability().due.size(), 1);
-    QCOMPARE(planner.newCount(), 0);
-    QCOMPARE(planner.availableCount(), 1);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).dueNow(), 1);
 
     QVERIFY(planner.refresh(&error));
     QCOMPARE(store.combinedReads, 2);
@@ -297,7 +296,7 @@ void TestStudyPlanner::refreshBrokenStoreInvalidatesSnapshot() {
     QString storeError;
     QVERIFY(planner.refresh(&storeError));
     QVERIFY(storeError.isEmpty());
-    QCOMPARE(planner.availableCount(), 1);
+    QCOMPARE(planner.counts(CountScope::allDecks()).dueNow(), 1);
 
     QVERIFY(runSql(database, QStringLiteral("planner-drop-cards"), QStringLiteral("DROP TABLE cards")));
 
@@ -315,22 +314,24 @@ void TestStudyPlanner::refreshBrokenStoreInvalidatesSnapshot() {
     QCOMPARE(available.dueIncludingNewPerDeck.size(), decks.size());
     QCOMPARE(available.duePerDeck.at(0), 0);
     QCOMPARE(available.newPerDeck.at(0), 0);
-    QCOMPARE(planner.countDue(), 0);
-    QCOMPARE(planner.availableCount(), 0);
-    QCOMPARE(planner.newCount(), 0);
-    QCOMPARE(planner.deckDue(0), 0);
-    QCOMPARE(planner.deckNew(0), 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).totalDue(), 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).dueNow(), 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 0);
+    QCOMPARE(planner.counts(CountScope::deck("Broken")).dueNow(), 0);
+    QCOMPARE(planner.counts(CountScope::deck("Broken")).newAvailable, 0);
     QVERIFY(planner.dueCards().isEmpty());
     verifyEmptyState(planner.stateFor(card));
 
     store.clearError();
     QVERIFY(store.lastError().isEmpty());
-    QCOMPARE(planner.newCount(), 0); // clearing the error does not restore the snapshot
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable,
+             0); // clearing the error does not restore the snapshot
 
     QVERIFY(runSql(database, QStringLiteral("planner-restore-cards"), QString::fromLatin1(kCreateCardsSql)));
     QVERIFY(planner.refresh(&storeError));
     QCOMPARE(storeError, failedRefreshError); // still not cleared on success
-    QCOMPARE(planner.newCount(), 1);          // the dropped sidecar row makes the card new again
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable,
+             1); // the dropped sidecar row makes the card new again
 }
 
 void TestStudyPlanner::configureLimitsAndCounts() {
@@ -382,18 +383,17 @@ void TestStudyPlanner::configureLimitsAndCounts() {
     QCOMPARE(all.dueIncludingNewPerDeck.at(1), 3);
 
     // countDue() counts New cards up to each Deck's own allowance.
-    QCOMPARE(planner.countDue(), 7);
-    QCOMPARE(planner.availableCount(), 7);
-    QCOMPARE(planner.newCount(), 4);
+    QCOMPARE(planner.counts(CountScope::allDecks()).totalDue(), 7);
+    QCOMPARE(planner.counts(CountScope::allDecks()).dueNow(), 7);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 4);
 
-    QCOMPARE(planner.deckDue(0), 4);
-    QCOMPARE(planner.deckDue(1), 3);
-    QCOMPARE(planner.deckNew(0), 2);
-    QCOMPARE(planner.deckNew(1), 2);
-    QCOMPARE(planner.deckDue(-1), 0);
-    QCOMPARE(planner.deckNew(-1), 0);
-    QCOMPARE(planner.deckDue(2), 0);
-    QCOMPARE(planner.deckNew(99), 0);
+    QCOMPARE(planner.counts(CountScope::deck("Alpha")).dueNow(), 4);
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).dueNow(), 3);
+    QCOMPARE(planner.counts(CountScope::deck("Alpha")).newAvailable, 2);
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).newAvailable, 2);
+    // An unknown Deck id is an empty scope, not an index to guard.
+    QCOMPARE(planner.counts(CountScope::deck("Missing")).dueNow(), 0);
+    QCOMPARE(planner.counts(CountScope::deck("Missing")).newAvailable, 0);
 
     // A filter still reports one entry per deck, with only the selected deck
     // filled in. Every Deck has its own allowance, so the filtered and unfiltered
@@ -410,8 +410,8 @@ void TestStudyPlanner::configureLimitsAndCounts() {
     QCOMPARE(betaOnly.dueIncludingNewPerDeck.size(), 2);
     QCOMPARE(betaOnly.dueIncludingNewPerDeck.at(0), 0);
     QCOMPARE(betaOnly.dueIncludingNewPerDeck.at(1), 3);
-    QCOMPARE(planner.countDue("Beta"), 3);
-    QCOMPARE(planner.availableCount("Beta"), 3);
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).totalDue(), 3);
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).dueNow(), 3);
 
     QCOMPARE(idsOf(planner.dueCards()),
              QStringList({"due-c", "due-a", "due-b", "new-a1", "new-a2", "new-b1", "new-b2"}));
@@ -449,9 +449,9 @@ void TestStudyPlanner::futureReviewsAreNotAvailable() {
     QVERIFY(Config::isDueByDay(0, now, 3));
 
     QCOMPARE(idsOf(planner.availability().due), QStringList({"zero", "past"}));
-    QCOMPARE(planner.countDue(), 2);
-    QCOMPARE(planner.availableCount(), 2);
-    QCOMPARE(planner.newCount(), 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).totalDue(), 2);
+    QCOMPARE(planner.counts(CountScope::allDecks()).dueNow(), 2);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 0);
 
     const QVariantList cards = planner.cardList("Timing", QString(), "new", "due");
     QCOMPARE(cards.size(), 3);
@@ -485,22 +485,22 @@ void TestStudyPlanner::refreshRecomputesNewAllowanceFromReviewHistory() {
     planner.setDecks(decks);
     planner.configure(3, 0);
     QVERIFY(planner.refresh(&error));
-    QCOMPARE(planner.newCount(), 3);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 3);
 
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const FsrsState reviewed = Fsrs::review(Fsrs::initial(), 3, now).state;
     store.recordRating(first.id, 3, now, reviewed, 3, true, deck.name);
     QVERIFY(planner.refresh(&error));
-    QCOMPARE(planner.newCount(), 2);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 2);
 
     store.recordRating(second.id, 3, now, reviewed, 3, true, deck.name);
     QVERIFY(planner.refresh(&error));
-    QCOMPARE(planner.newCount(), 1);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 1);
 
     // A later review of an already rated Card does not spend the allowance.
     store.recordRating(first.id, 3, now + 1000, reviewed, 3, false, deck.name);
     QVERIFY(planner.refresh(&error));
-    QCOMPARE(planner.newCount(), 1);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 1);
 }
 
 void TestStudyPlanner::updateNewAllowancesTracksRecordedRatings() {
@@ -520,7 +520,7 @@ void TestStudyPlanner::updateNewAllowancesTracksRecordedRatings() {
     planner.setDecks(decks);
     planner.configure(3, 0);
     QVERIFY(planner.refresh(&error));
-    QCOMPARE(planner.newCount(), 3);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 3);
 
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const FsrsState state = Fsrs::review(Fsrs::initial(), 3, now).state;
@@ -528,18 +528,18 @@ void TestStudyPlanner::updateNewAllowancesTracksRecordedRatings() {
     store.recordRating("new-a", 3, now + 1, state, 1, true, deck.name); // DISTINCT: same card twice
     planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty());
-    QCOMPARE(planner.newCount(), 2);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 2);
 
     store.recordRating("new-b", 3, now, state, 1, true, deck.name);
     planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty());
-    QCOMPARE(planner.newCount(), 1);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 1);
 
     // A failed refresh invalidates the snapshot; updateNewAllowances must stay a no-op.
     QVERIFY(runSql(database, QStringLiteral("planner-drop-for-budget"), QStringLiteral("DROP TABLE cards")));
     error.clear();
     QVERIFY(!planner.refresh(&error));
-    QCOMPARE(planner.newCount(), 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 0);
     QVERIFY(!store.lastError().isEmpty());
 
     QVERIFY(runSql(database, QStringLiteral("planner-restore-for-budget"), QString::fromLatin1(kCreateCardsSql)));
@@ -547,11 +547,11 @@ void TestStudyPlanner::updateNewAllowancesTracksRecordedRatings() {
     planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty()); // no store call while the snapshot is invalid
     QVERIFY(!store.lastError().isEmpty());
-    QCOMPARE(planner.newCount(), 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 0);
 
     QVERIFY(planner.refresh(&error));
     QVERIFY(error.isEmpty());
-    QCOMPARE(planner.newCount(), 1); // budget recomputed from the two logged new cards
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 1); // budget recomputed from the two logged new cards
 }
 
 void TestStudyPlanner::reviewIdsFollowAvailabilityOrder() {
@@ -829,51 +829,51 @@ void TestStudyPlanner::availabilityMemoisesPerDeckNameAndGeneration() {
     QCOMPARE(idsOf(planner.availability().newCards), QStringList({"alpha-1", "alpha-2", "beta-1", "beta-2"}));
     QCOMPARE(idsOf(planner.availability("Beta").newCards), QStringList({"beta-1", "beta-2"}));
     QCOMPARE(idsOf(planner.availability().newCards), QStringList({"alpha-1", "alpha-2", "beta-1", "beta-2"}));
-    QCOMPARE(planner.newCount(), 4);
-    QCOMPARE(planner.deckNew(0), 2);
-    QCOMPARE(planner.deckNew(1), 2);
-    QCOMPARE(planner.countDue("Beta"), 2);
-    QCOMPARE(planner.availableCount("Beta"), 2);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 4);
+    QCOMPARE(planner.counts(CountScope::deck("Alpha")).newAvailable, 2);
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).newAvailable, 2);
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).totalDue(), 2);
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).dueNow(), 2);
 
     // Editing the supplied vector is not a setDecks() call. The memo survives
     // until the decks generation changes.
     decks[0].cards.clear();
     decks[1].cards.clear();
-    QCOMPARE(planner.newCount(), 4);
-    QCOMPARE(planner.availableCount("Beta"), 2);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 4);
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).dueNow(), 2);
 
     planner.setDecks(decks);
-    QCOMPARE(planner.newCount(), 0);
-    QCOMPARE(planner.availableCount("Beta"), 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 0);
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).dueNow(), 0);
 
     decks = QVector<Deck>{alpha, beta};
     planner.setDecks(decks);
-    QCOMPARE(planner.newCount(), 4); // two New cards in each Deck
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 4); // two New cards in each Deck
 
     // configure() changes the interpretation of the snapshot and
     // updateNewAllowances() recomputes the allowance; both drop the memo.
     planner.configure(4, 0);
     planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty());
-    QCOMPARE(planner.newCount(), 4);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 4);
 
     // Return to two per Deck: one New rating in Alpha must leave Beta's two
     // cards available while Alpha drops to a single New card.
     planner.configure(2, 0);
     planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty());
-    QCOMPARE(planner.newCount(), 4);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 4);
 
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const FsrsState state = Fsrs::review(Fsrs::initial(), 3, now).state;
     store.recordRating(alpha1.id, 3, now, state, 1, true, alpha.name);
     planner.updateNewAllowances(&error);
     QVERIFY(error.isEmpty());
-    QCOMPARE(planner.newCount(), 3); // Alpha has one left, Beta still has two
-    QCOMPARE(planner.availableCount("Beta"), 2);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 3); // Alpha has one left, Beta still has two
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).dueNow(), 2);
 
     QVERIFY(planner.refresh(&error));
-    QCOMPARE(planner.newCount(), 3);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 3);
 }
 
 void TestStudyPlanner::countsCoverEveryScopeAndField() {
@@ -1044,5 +1044,5 @@ void TestStudyPlanner::stateForKeepsStaleHashGuardWithCachedHashes() {
     edited.answer = QStringLiteral("Changed");
     verifyEmptyState(planner.stateFor(edited));
     QCOMPARE(planner.stateFor(stored).reps, saved.reps); // the edited card did not poison the cache
-    QCOMPARE(planner.newCount(), 1);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newAvailable, 1);
 }

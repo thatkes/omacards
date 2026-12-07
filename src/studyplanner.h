@@ -105,21 +105,6 @@ public:
     // entries are read. allDecks() sums the per-Deck records.
     QHash<QString, DeckCounts> countsByDeck() const;
     DeckCounts counts(const CountScope &scope) const;
-    // Temporary migration shims, removed once every caller names its scope.
-    // They exist for one commit so the old call sites keep building while the
-    // adapters move onto counts().
-    [[deprecated("use counts(CountScope)")]] int countDue(const QString &deckName = {}) const;
-    [[deprecated("use counts(CountScope)")]] int availableCount(const QString &deckName = {}) const;
-    [[deprecated("use counts(CountScope)")]] int newCount(const QString &deckName = {}) const;
-    [[deprecated("use counts(CountScope)")]] int deckDue(int deckIndex) const;
-    [[deprecated("use counts(CountScope)")]] int deckNew(int deckIndex) const;
-    // Scheduled Review cards only: the due count without New cards. Home and
-    // Study label these separately from New so one card cannot read as both.
-    [[deprecated("use counts(CountScope)")]] int scheduledDueCount(const QString &deckName = {}) const;
-    [[deprecated("use counts(CountScope)")]] int deckScheduledDue(int deckIndex) const;
-    // Cards in the Deck whose Scheduling state has reps > 0, whether or not
-    // they are due today. Independent of the search-filtered card list.
-    [[deprecated("use counts(CountScope)")]] int deckScheduled(int deckIndex) const;
     QVector<Card> dueCards(const QString &deckName = {}) const;
     void reviewIds(const QString &deckName, QStringList *dueIds, QStringList *newIds) const;
     QVariantList deckSummaries(const QString &currentDeck) const;
