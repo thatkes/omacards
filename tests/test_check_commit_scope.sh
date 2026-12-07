@@ -20,8 +20,10 @@ make_repo() {
     cp "$HOOK" "$repo/.githooks/commit-msg"
     cp "$SUBJECT_CHECKER" "$repo/bin/check-commit-subject"
     cp "$CHECKER" "$repo/bin/check-commit-scope"
+    cp "$ROOT/bin/check-commit-leakage" "$repo/bin/check-commit-leakage"
     chmod +x "$repo/.githooks/commit-msg" \
-        "$repo/bin/check-commit-subject" "$repo/bin/check-commit-scope"
+        "$repo/bin/check-commit-subject" "$repo/bin/check-commit-scope" \
+        "$repo/bin/check-commit-leakage"
     git -C "$repo" init -q
     printf 'Guide notes.\n' > "$repo/docs/guide.md"
     printf '// Old entry point header.\nint main(void) { return 0; }\n' \

@@ -1,0 +1,52 @@
+#!/bin/sh
+set -eu
+
+check_message() {
+    label=$1
+    file=$2
+    # Scan the full commit message (subject, body, trailers), skipping Git
+    # comment lines. Agent/session leakage is public-writing noise.
+    awk -v label="$label" '
+        BEGIN { bad = 0 }
+        /^#/ { next }
+        {
+            line = $0
+            lower = tolower($0)
+
+            if (lower ~ /^co-authored-by:/) {
+                if (lower ~ /codebuff|cursor|aider|github.copilot|copilot|claude|anthropic|openai|chatgpt|devin|windsurf|noreply@codebuff\.com|noreply@anthropic\.com|noreply@cursor\.com|noreply@openai\.com/) {
+                    printf "%s: commit message leaks agent co-author trailer: %s\n", label, line > "/dev/stderr"
+                    bad = 1
+                }
+            }
+
+            if (lower ~ /generated with (codebuff|cursor|claude|copilot|aider|chatgpt|openai|devin|windsurf)/ ||
+                lower ~ /🤖[[:space:]]*generated with/) {
+                printf "%s: commit message leaks agent generation marker: %s\n", label, line > "/dev/stderr"
+                bad = 1
+            }
+
+            if (lower ~ /noreply@codebuff\.com|noreply@cursor\.com|noreply@anthropic\.com/) {
+                if (lower !~ /^co-authored-by:/) {
+                    printf "%s: commit message leaks agent noreply address: %s\n", label, line > "/dev/stderr"
+                    bad = 1
+                }
+            }
+        }
+        END { exit bad }
+    ' "$file"
+}
+
+if [ "${1:-}" = "--stdin" ]; then
+    tmp=$(mktemp)
+    trap 'rm -f "$tmp"' EXIT HUP INT TERM
+    cat > "$tmp"
+    check_message "stdin" "$tmp"
+else
+    if [ $# -lt 1 ]; then
+        printf 'usage: %s <message-file|--stdin>\n' "$0" >&2
+        exit 2
+    fi
+    [ -f "$1" ] || exit 0
+    check_message "$1" "$1"
+fi

@@ -17,6 +17,7 @@ cd "$ROOT"
 ./tests/test_check_package_skill_install.sh
 ./tests/test_check_commit_subject.sh
 ./tests/test_check_commit_scope.sh
+./tests/test_check_commit_leakage.sh
 ./tests/test_check_test_summary.sh
 ./tests/test_bin_test_log.sh
 ./tests/test_check_sync_worktree_local_docs.sh

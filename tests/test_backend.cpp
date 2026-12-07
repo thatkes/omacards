@@ -803,6 +803,22 @@ bool waitForContentY(QQuickItem *flickable, qreal expected) {
         [&]() { return flickable && qAbs(flickable->property("contentY").toReal() - expected) < 1.0; }, 1000);
 }
 
+// Rich text lays out over later frames. A contentY written while the viewport
+// is still measuring is clamped away when the final contentHeight arrives, so
+// wait for a settled height and a real overflow before trusting an offset.
+bool waitForStudyOverflow(QQuickItem *flickable, int timeoutMs = 2000) {
+    qreal previous = -1;
+    int stableTurns = 0;
+    return QTest::qWaitFor(
+        [&]() {
+            const qreal contentHeight = flickable ? flickable->property("contentHeight").toReal() : 0.0;
+            stableTurns = qAbs(contentHeight - previous) < 0.5 ? stableTurns + 1 : 0;
+            previous = contentHeight;
+            return stableTurns >= 3 && flickable && contentHeight > flickable->property("height").toReal() + 96;
+        },
+        timeoutMs);
+}
+
 bool waitForShowingAnswer(const StudyViewFixture &fixture, bool showing) {
     return QTest::qWaitFor([&]() { return fixture.backend.showingAnswer() == showing; }, 1000);
 }
@@ -1552,9 +1568,12 @@ void TestBackend::qmlHelpOverlayNamesDeckSelector() {
 void TestBackend::qmlStudySelectorSwitchesDeckFreshViaVisibleRow() {
     StudyViewFixture fixture;
     QVERIFY(fixture.initialize());
+    // Cram shuffles, so either Alpha card can be the one presented after the
+    // first Rating. Both answers are long: the scroll assertion below needs the
+    // viewport to overflow whichever card comes up.
     QVERIFY(fixture.backend.createDeck("Alpha", &fixture.error));
     QVERIFY(fixture.backend.createCard("Alpha", "Alpha question", manyCardLines(40), "basic", {}, &fixture.error));
-    QVERIFY(fixture.backend.createCard("Alpha", "Alpha second", "A2", "basic", {}, &fixture.error));
+    QVERIFY(fixture.backend.createCard("Alpha", "Alpha second", manyCardLines(40), "basic", {}, &fixture.error));
     QVERIFY(fixture.backend.createDeck("Beta", &fixture.error));
     QVERIFY(fixture.backend.createCard("Beta", "Beta question", "B", "basic", {}, &fixture.error));
     QVERIFY(fixture.backend.createCard("Beta", "Beta second", "B2", "basic", {}, &fixture.error));
@@ -1591,6 +1610,7 @@ void TestBackend::qmlStudySelectorSwitchesDeckFreshViaVisibleRow() {
     QVERIFY(scroll);
     auto *flickable = scroll->property("contentItem").value<QQuickItem *>();
     QVERIFY(flickable);
+    QVERIFY(waitForStudyOverflow(flickable));
     flickable->setProperty("contentY", 48.0);
     QVERIFY(QTest::qWaitFor([&]() { return qAbs(flickable->property("contentY").toReal() - 48.0) < 1.0; }, 1000));
     // The viewport may settle slightly away from 48 (content height and font
@@ -1617,7 +1637,9 @@ void TestBackend::qmlStudySelectorSwitchesDeckFreshViaVisibleRow() {
     QCOMPARE(fixture.backend.reviewed(), 1);
     QCOMPARE(fixture.backend.property("boxDistribution").toList(), QVariantList({1, 1, 0, 0, 0}));
     QVERIFY(fixture.backend.showingAnswer());
-    QVERIFY(qAbs(flickable->property("contentY").toReal() - contentYBeforeKeys) < 0.5);
+    const qreal contentYAfterKeys = flickable->property("contentY").toReal();
+    QVERIFY2(qAbs(contentYAfterKeys - contentYBeforeKeys) < 0.5,
+             qPrintable(QStringLiteral("contentY moved from %1 to %2").arg(contentYBeforeKeys).arg(contentYAfterKeys)));
     QCOMPARE(fixture.screenName(), QStringLiteral("study"));
     QVERIFY(!fixture.view->window->property("statsVisible").toBool());
     QVERIFY(!fixture.view->window->property("helpVisible").toBool());
