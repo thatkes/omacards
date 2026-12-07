@@ -431,31 +431,76 @@ void TestDeck::deckLintReportsDeckIssues() {
     QCOMPARE(issues.first().severity, QString("warning"));
 }
 
-void TestDeck::deckLintWarnsWhenClozeHasNoMarker() {
+void TestDeck::deckLintRejectsClozeWithoutMarker() {
     QTemporaryDir dir;
     const QString cleanPath = dir.filePath("Marked.txt");
-    const QString warningPath = dir.filePath("Unmarked.txt");
+    const QString errorPath = dir.filePath("Unmarked.txt");
     QVERIFY(writeFile(cleanPath, "# Deck: Marked\n---\nQ: A {{c1::cat}} naps.\nA:\ntype: cloze\n"));
-    QVERIFY(writeFile(warningPath, "# Deck: Unmarked\n---\nQ: Plain question\nA:\ntype: cloze\n"));
+    QVERIFY(writeFile(errorPath, "# Deck: Unmarked\n---\nQ: Plain question\nA:\ntype: cloze\n"));
 
     QVERIFY2(DeckIO::lintFile(cleanPath).isEmpty(), "a marked Cloze card must stay lint-clean");
 
-    const QVector<DeckIssue> issues = DeckIO::lintFile(warningPath);
+    // A Cloze card with no blank has nothing to reveal, so it is an Error: the
+    // import or write that would create it fails instead of storing a dead card.
+    const QVector<DeckIssue> issues = DeckIO::lintFile(errorPath);
     QCOMPARE(issues.size(), 1);
-    QCOMPARE(issues.first().path, warningPath);
+    QCOMPARE(issues.first().path, errorPath);
     QCOMPARE(issues.first().line, 3);
-    QCOMPARE(issues.first().severity, QStringLiteral("warning"));
+    QCOMPARE(issues.first().severity, QStringLiteral("error"));
     QVERIFY(issues.first().message.contains(QStringLiteral("marker")));
     QVERIFY(issues.first().hint.contains(QStringLiteral("{{c1::answer}}")));
 
-    // A Warning must not stop the Deck from loading or writing.
+    // The file still loads, and lintBytes agrees with lintFile.
     QString error;
-    const Deck deck = DeckIO::load(warningPath, &error);
+    const Deck deck = DeckIO::load(errorPath, &error);
     QVERIFY2(error.isEmpty(), qPrintable(error));
     QCOMPARE(deck.cards.size(), 1);
     QCOMPARE(Domain::toString(deck.cards.first().type), QStringLiteral("cloze"));
-    QVERIFY(sameIssues(DeckIO::lintBytes(warningPath, "# Deck: Unmarked\n---\nQ: Plain question\nA:\ntype: cloze\n"),
+    QVERIFY(sameIssues(DeckIO::lintBytes(errorPath, "# Deck: Unmarked\n---\nQ: Plain question\nA:\ntype: cloze\n"),
                        issues));
+}
+
+void TestDeck::deckLintNamesTheUnbalancedClozeBrace() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("Brace.txt");
+    // The marker payload opens \frac{a}{b} but the card closes one } short.
+    QVERIFY(writeFile(path, "# Deck: Brace\n---\nQ: Value {{c1::\\(\\frac{a}{b}\\)}\nA:\ntype: cloze\n"));
+
+    const QVector<DeckIssue> issues = DeckIO::lintFile(path);
+    QCOMPARE(issues.size(), 1);
+    QCOMPARE(issues.first().severity, QStringLiteral("error"));
+    QVERIFY2(issues.first().message.contains(QStringLiteral("unbalanced brace")), qPrintable(issues.first().message));
+    QVERIFY(issues.first().message.contains(QStringLiteral("column 7")));
+    QVERIFY(issues.first().hint.contains(QStringLiteral("{{c1::")));
+}
+
+void TestDeck::deckLintDedupesMathWarningsPerCard() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("Math.txt");
+    QVERIFY(writeFile(path, "# Deck: Math\n---\nQ: \\(\\nope{1}\\)\nA: \\(\\nope{2}\\)\n"));
+
+    // One unsupported macro in both fields is one issue, naming both fields.
+    const QVector<DeckIssue> issues = DeckIO::lintFile(path);
+    QCOMPARE(issues.size(), 1);
+    QCOMPARE(issues.first().severity, QStringLiteral("warning"));
+    QVERIFY2(issues.first().message.contains(QStringLiteral("question and answer")),
+             qPrintable(issues.first().message));
+    QVERIFY(issues.first().message.contains(QStringLiteral("\\nope")));
+}
+
+void TestDeck::clozeMarkersAllowNestedBraces() {
+    Card card;
+    card.type = Domain::parseCardType("cloze");
+    card.question = "The {{c1::\\(\\frac{a}{b}\\)}} and {{c2::x^{n-1}}} terms.";
+
+    QVERIFY(DeckIO::hasClozeMarker(card.question));
+    QCOMPARE(DeckIO::clozeProblemColumn(card.question), 0);
+    QCOMPARE(DeckIO::displayQuestion(card), QStringLiteral("The [\u2026] and [\u2026] terms."));
+    QCOMPARE(DeckIO::displayAnswer(card), QStringLiteral("\\(\\frac{a}{b}\\) \u00B7 x^{n-1}"));
+
+    // Anki imports drop their hint and renumber while keeping payload braces.
+    QCOMPARE(DeckIO::normalizeClozeMarkers("A {{c2::cat::animal}} and {{c3::x^{n-1}}}."),
+             QStringLiteral("A {{c1::cat}} and {{c1::x^{n-1}}}."));
 }
 
 void TestDeck::deckLintFileMatchesDirectoryLint() {

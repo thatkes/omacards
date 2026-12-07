@@ -67,4 +67,5 @@ private slots:
     void warmReportsRenderedAndCached();
     void warmRejectsUnknownAndEmptyDecks();
     void deckFailureMessagesNameCauseAndNextStep();
+    void validateChecksAFileWithoutWriting();
 };

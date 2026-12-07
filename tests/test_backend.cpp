@@ -407,10 +407,10 @@ void TestBackend::backendEditsCardsWithUndo() {
 
     const Card original = backend.allDecks().last().cards.first();
     const QString changedId = original.id;
-    QVERIFY(backend.modifyCard("Test", changedId, "Edited?", "Better", "cloze", "a, b", &error));
+    QVERIFY(backend.modifyCard("Test", changedId, "Edited {{c1::blank}}?", "Better", "cloze", "a, b", &error));
     QVERIFY(error.isEmpty());
     const Card edited = backend.allDecks().last().cards.first();
-    QCOMPARE(edited.question, QString("Edited?"));
+    QCOMPARE(edited.question, QString("Edited {{c1::blank}}?"));
     QCOMPARE(edited.answer, QString("Better"));
     QCOMPARE(edited.type.kind, CardType::Cloze);
     QCOMPARE(edited.tags, QStringList({"a", "b"}));
@@ -422,7 +422,7 @@ void TestBackend::backendEditsCardsWithUndo() {
     QVERIFY(backend.canRedo());
 
     backend.redo();
-    QCOMPARE(backend.allDecks().last().cards.first().question, QString("Edited?"));
+    QCOMPARE(backend.allDecks().last().cards.first().question, QString("Edited {{c1::blank}}?"));
 
     QVERIFY(backend.deleteCard("Test", backend.allDecks().last().cards.first().id, &error));
     QVERIFY(backend.allDecks().last().cards.isEmpty());
@@ -3798,7 +3798,7 @@ void TestBackend::modifyCardInvalidTypeNormalizesToBasic() {
     QVERIFY(!finalId.isEmpty());
     QCOMPARE(backend.allDecks().first().cards.first().type.kind, CardType::Basic);
 
-    QVERIFY(backend.modifyCard("Types", finalId, "Q", "A", "cloze", {}, &error, &finalId));
+    QVERIFY(backend.modifyCard("Types", finalId, "Q {{c1::blank}}", "A", "cloze", {}, &error, &finalId));
     QCOMPARE(backend.allDecks().first().cards.first().type.kind, CardType::Cloze);
 }
 

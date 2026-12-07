@@ -726,12 +726,10 @@ bool apkg(const QString &path, const QString &deckName, const QString &decksDir,
             question = stripHtml(questionParts.join(QStringLiteral("<br>")));
             answer = cloze ? QString() : stripHtml(answerParts.join(QStringLiteral("<br>")));
         }
-        if (cloze) {
-            static const QRegularExpression clozeNumber(R"re(\{\{c\d+::(.*?)::[^}]*\}\})re");
-            question = replaceRegex(question, clozeNumber, [](const QRegularExpressionMatch &match) {
-                return QStringLiteral("{{c1::%1}}").arg(match.captured(1));
-            });
-        }
+        // The Deck parser owns the marker scan: it keeps balanced payload
+        // braces (\frac{a}{b}) and drops the Anki ::hint in one pass.
+        if (cloze)
+            question = DeckIO::normalizeClozeMarkers(question);
         question = rewriteAnkiMedia(question, folded);
         answer = rewriteAnkiMedia(answer, folded);
         if (question.isEmpty() || (!cloze && answer.isEmpty())) {
@@ -740,6 +738,14 @@ bool apkg(const QString &path, const QString &deckName, const QString &decksDir,
                 result->problems << (question.isEmpty() ? tr("Skipped a note with an empty question")
                                                         : tr("Skipped a note with an empty answer"));
             }
+            continue;
+        }
+        if (cloze && !DeckIO::hasClozeMarker(question)) {
+            // A Cloze note with no marker has nothing to reveal. Skip it with a
+            // problem line so one bad note cannot block the rest of the import.
+            ++result->skipped;
+            if (result->problems.size() < 5)
+                result->problems << tr("Skipped a Cloze note with no {{c1::...}} marker");
             continue;
         }
         CardDraft draft;

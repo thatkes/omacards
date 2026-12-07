@@ -18,6 +18,19 @@
   Current.
 - `P` previews the selected card.
 
+### Deck authoring
+
+- Cloze payloads may hold balanced braces, so `{{c1::\(\frac{a}{b}\)}}` and
+  `{{c1::x^{n-1}}}` parse; a marker that never closes is an error that names
+  its column.
+- A Cloze card with no marker is an error at import and write time instead of
+  a warning that only `--strict` caught; Anki imports skip just that note and
+  report it.
+- One math warning per card and macro, even when the macro appears in both the
+  question and the answer.
+- `omacards validate PATH` checks a deck file without writing it; `--strict`
+  also fails on warnings.
+
 ### Shortcuts and dialogs
 
 - `/` opens the shortcut overlay wherever a screen does not use it, and the

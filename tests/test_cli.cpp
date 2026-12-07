@@ -474,7 +474,7 @@ void TestCli::addCardsCreatesDeckBulk() {
     const QString input = dir.filePath("cards.json");
     QVERIFY(writeFile(input, R"({"description":"Bulk math","cards":[
         {"question":"Q1?","answer":"A1","tags":["x","y"]},
-        {"question":"Q2?","answer":"A2","type":"cloze","tags":"z, w"}]})"));
+        {"question":"Q2 {{c1::blank}}?","answer":"A2","type":"cloze","tags":"z, w"}]})"));
 
     QCOMPARE(Cli::run({"add-cards", "-d", "Bulk", "-i", input, "--json"}), 0);
 
@@ -1303,27 +1303,28 @@ A: two
     QCOMPARE(strictWarned.value(QStringLiteral("strictPassed")), QJsonValue(false));
     QVERIFY(strictWarned.value(QStringLiteral("ok")).toBool());
 
-    // A Cloze card without a marker is a Warning, and check keeps its keys.
-    QVERIFY(writeFile(QDir(decks).filePath("ClozeWarning.txt"), R"deck(# Deck: ClozeWarning
+    // A Cloze card without a marker is an Error now: the card has no blank to
+    // reveal, so check reports ok:false and still keeps its keys.
+    QVERIFY(writeFile(QDir(decks).filePath("ClozeError.txt"), R"deck(# Deck: ClozeError
 ---
 Q: Plain question
 A:
 type: cloze
 )deck"));
-    const QJsonObject clozeWarned = runCli({"check", "--json"}, decks, database, &code);
+    const QJsonObject clozeError = runCli({"check", "--json"}, decks, database, &code);
     QCOMPARE(code, 0);
-    QVERIFY(clozeWarned.value(QStringLiteral("ok")).toBool());
-    QCOMPARE(sortedKeys(clozeWarned), expected);
-    bool markerWarning = false;
-    for (const QJsonValue &value : clozeWarned.value(QStringLiteral("issues")).toArray()) {
+    QVERIFY(!clozeError.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(sortedKeys(clozeError), expected);
+    bool markerError = false;
+    for (const QJsonValue &value : clozeError.value(QStringLiteral("issues")).toArray()) {
         const QJsonObject issue = value.toObject();
         if (issue.value(QStringLiteral("message")).toString().contains(QStringLiteral("marker"))) {
-            markerWarning = true;
-            QCOMPARE(issue.value(QStringLiteral("severity")).toString(), QStringLiteral("warning"));
+            markerError = true;
+            QCOMPARE(issue.value(QStringLiteral("severity")).toString(), QStringLiteral("error"));
             QVERIFY(issue.value(QStringLiteral("hint")).toString().contains(QStringLiteral("{{c1::answer}}")));
         }
     }
-    QVERIFY(markerWarning);
+    QVERIFY(markerError);
 }
 
 void TestCli::summaryContractAcrossThreeStudyDays() {
@@ -3722,4 +3723,64 @@ void TestCli::headlessCommandsNeverStartMathRendering() {
              qPrintable(QStringLiteral("headless command waited on a math render: %1").arg(QString::fromUtf8(errors))));
     QCOMPARE(code, 0);
     QVERIFY(output.contains("Math"));
+}
+
+void TestCli::validateChecksAFileWithoutWriting() {
+    QTemporaryDir dir;
+    const QString decks = dir.filePath("decks");
+    const QString database = dir.filePath("state.db");
+    QVERIFY(QDir().mkpath(decks));
+    EnvGuard env(decks, database);
+
+    const QString draft = dir.filePath("draft.txt");
+    QVERIFY(writeFile(draft, R"deck(# Deck: Draft
+---
+Q: A {{c1::\(\frac{a}{b}\)}} works.
+A:
+type: cloze
+)deck"));
+
+    int code = 0;
+    QByteArray errors;
+    const QJsonObject clean = runCli({"validate", draft, "--json"}, decks, database, &code, &errors);
+    QCOMPARE(code, 0);
+    QVERIFY2(errors.isEmpty(), qPrintable(errors));
+    QCOMPARE(sortedKeys(clean), QStringList({"cards", "issueCounts", "issues", "ok", "path"}));
+    QVERIFY(clean.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(clean.value(QStringLiteral("cards")).toInt(), 1);
+    QCOMPARE(clean.value(QStringLiteral("path")).toString(), draft);
+    // Nothing was written: no Deck file and no state database.
+    QVERIFY(!QFileInfo::exists(QDir(decks).filePath("Draft.txt")));
+    QVERIFY(!QFileInfo::exists(database));
+
+    // A marker that never closes is an error, reported with its column.
+    const QString broken = dir.filePath("broken.txt");
+    QVERIFY(writeFile(broken, "# Deck: Broken\n---\nQ: Value {{c1::\\(\\frac{a}{b}\\)}\nA:\ntype: cloze\n"));
+    const QJsonObject bad = runCli({"validate", broken, "--json"}, decks, database, &code);
+    QCOMPARE(code, 1);
+    QVERIFY(!bad.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(bad.value(QStringLiteral("issueCounts")).toObject().value(QStringLiteral("error")).toInt(), 1);
+    const QString badMessage =
+        bad.value(QStringLiteral("issues")).toArray().first().toObject().value(QStringLiteral("message")).toString();
+    QVERIFY2(badMessage.contains(QStringLiteral("unbalanced brace")), qPrintable(badMessage));
+    QVERIFY(badMessage.contains(QStringLiteral("column 7")));
+
+    // Warnings alone pass; --strict fails them.
+    const QString warn = dir.filePath("warn.txt");
+    QVERIFY(writeFile(warn, "# Deck: Warn\n---\nQ: same\nA: one\n---\nQ: same\nA: two\n"));
+    const QJsonObject warned = runCli({"validate", warn, "--json"}, decks, database, &code);
+    QCOMPARE(code, 0);
+    QVERIFY(warned.value(QStringLiteral("ok")).toBool());
+    QVERIFY(warned.value(QStringLiteral("issueCounts")).toObject().value(QStringLiteral("warning")).toInt() >= 1);
+    const QJsonObject strict = runCli({"validate", warn, "--strict", "--json"}, decks, database, &code);
+    QCOMPARE(code, 1);
+    QCOMPARE(strict.value(QStringLiteral("strictPassed")), QJsonValue(false));
+
+    // Text mode reports the same counts; a missing path keeps the error shape.
+    const QString text = runCliText({"validate", draft}, decks, database, &code);
+    QCOMPARE(code, 0);
+    QVERIFY2(text.contains(QStringLiteral("1 cards")), qPrintable(text));
+    const QJsonObject missing = runCli({"validate", "--json"}, decks, database, &code);
+    QCOMPARE(code, 1);
+    QCOMPARE(sortedKeys(missing), QStringList({"error", "ok"}));
 }

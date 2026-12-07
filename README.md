@@ -235,6 +235,7 @@ omacards skill install [--json]
 omacards skill status [--json]
 omacards stats [--json]
 omacards use-deck <deck> [--json]
+omacards validate <file> [--strict] [--json]
 omacards warm [--deck <deck>] [--json]
 ```
 
