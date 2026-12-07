@@ -629,8 +629,9 @@ void TestStudyPlanner::cardListFiltersAndFormats() {
 
     const QVariantList cards = planner.cardList("List", QString(), "NEW", "DUE");
     QCOMPARE(cards.size(), 4);
-    QStringList expectedKeys{"answer", "deck",     "due",  "dueText", "id",  "isDue",
-                             "new",    "question", "reps", "tags",    "type"};
+    QStringList expectedKeys{"answer", "deck",  "displayAnswer", "displayQuestion", "due",  "dueText",
+                             "id",     "isDue", "new",           "question",        "reps", "tags",
+                             "type"};
     expectedKeys.sort();
     for (const QVariant &entry : cards) {
         QStringList keys = entry.toMap().keys();
@@ -643,6 +644,11 @@ void TestStudyPlanner::cardListFiltersAndFormats() {
     QCOMPARE(cards.at(1).toMap().value("type").toString(), QString("basic"));
     QCOMPARE(cards.at(0).toMap().value("tags").toString(), QString("Geometry"));
     QCOMPARE(cards.at(1).toMap().value("tags").toString(), QString("blue"));
+    // Display text keeps a malformed Cloze card readable and never shows raw
+    // markers; a well-formed Cloze Answer is the hidden text alone.
+    QCOMPARE(cards.at(0).toMap().value("displayQuestion").toString(), QString("alpha question"));
+    QCOMPARE(cards.at(0).toMap().value("displayAnswer").toString(), QString());
+    QCOMPARE(cards.at(1).toMap().value("displayAnswer").toString(), QString("delta answer"));
     QCOMPARE(cards.at(2).toMap().value("dueText").toString(), QString("DUE"));
     QVERIFY(cards.at(2).toMap().value("isDue").toBool());
     QCOMPARE(cards.at(2).toMap().value("reps").toInt(), 1);

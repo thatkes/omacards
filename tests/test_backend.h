@@ -103,4 +103,7 @@ private slots:
     void qmlStudyCardActionsMenuIsKeyboardReachable();
     void backendPausesSuspendsAndDeletesCards();
     void qmlScreenOrderAndRadiusHaveOneSource();
+    void backendTestModeScoresMissesAndReusesThem();
+    void qmlTestShortcutAndSlashHelp();
+    void qmlLibraryBrowsesWithoutSwitching();
 };

@@ -38,4 +38,6 @@ private slots:
     void themeChangeRecolorsFromCacheWithoutPrefetch();
     void themeChangeDuringRenderUsesNewInk();
     void themeChangeAfterSvgIsCachedUsesNewInk();
+    void testModeScoresWithoutScheduling();
+    void cramSubsetPresentsOnlyTheGivenCards();
 };

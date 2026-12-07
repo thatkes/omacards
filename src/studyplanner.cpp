@@ -284,6 +284,11 @@ QVariantList StudyPlanner::cardList(const QString &currentDeck, const QString &f
             entry.insert("deck", deck.name);
             entry.insert("question", card.question);
             entry.insert("answer", card.answer);
+            // Library rows and the card preview show the Flashcard's text: a
+            // Cloze Question hides its markers and a Cloze Answer is the
+            // hidden text, so neither shows raw braces.
+            entry.insert("displayQuestion", DeckIO::displayQuestion(card));
+            entry.insert("displayAnswer", DeckIO::displayAnswer(card));
             entry.insert("type", Domain::toString(card.type));
             entry.insert("tags", card.tags.join(", "));
             entry.insert("due", state.due);

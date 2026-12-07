@@ -53,11 +53,22 @@ class Backend : public QObject {
     Q_PROPERTY(QString mathEngine READ mathEngine CONSTANT)
     Q_PROPERTY(int totalCards READ totalCards NOTIFY decksChanged)
     Q_PROPERTY(QVariantList cardList READ cardList NOTIFY cardsChanged)
+    // The Library can look at another Deck's Cards without switching to it.
+    // An empty libraryDeck means the Current Deck; the list then equals the
+    // Library's own cardList.
+    Q_PROPERTY(QString libraryDeck READ libraryDeck WRITE setLibraryDeck NOTIFY libraryDeckChanged)
+    Q_PROPERTY(QVariantList libraryCardList READ libraryCardList NOTIFY cardsChanged)
     Q_PROPERTY(QString cardFilter READ cardFilter WRITE setCardFilter NOTIFY cardFilterChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
     Q_PROPERTY(QVariantMap lastImport READ lastImport NOTIFY lastImportChanged)
     Q_PROPERTY(QString currentCardId READ currentCardId NOTIFY cardChanged)
+    // Test-mode results. testMissed lists the Cards the learner marked Missed,
+    // in the order they were missed.
+    Q_PROPERTY(bool testFinished READ testFinished NOTIFY cardChanged)
+    Q_PROPERTY(int testSize READ testSize NOTIFY cardChanged)
+    Q_PROPERTY(int testCorrect READ testCorrect NOTIFY cardChanged)
+    Q_PROPERTY(QVariantList testMissed READ testMissed NOTIFY cardChanged)
     Q_PROPERTY(int newCardAllowance READ newCardAllowance WRITE setNewCardAllowance NOTIFY settingsChanged)
     Q_PROPERTY(double desiredRetention READ desiredRetention WRITE setDesiredRetention NOTIFY settingsChanged)
     Q_PROPERTY(int dayStartHour READ dayStartHour WRITE setDayStartHour NOTIFY settingsChanged)
@@ -132,6 +143,14 @@ public:
     Store &store() { return m_store; }
     QString cardFilter() const { return m_cardFilter; }
     QString currentCardId() const { return m_session.currentCardId(); }
+    bool testFinished() const { return m_session.testFinished(); }
+    int testSize() const { return m_session.testSize(); }
+    int testCorrect() const { return m_session.testCorrect(); }
+    // Non-const: it resolves Card ids through the repository's live index.
+    QVariantList testMissed();
+    QString libraryDeck() const { return m_libraryDeck; }
+    void setLibraryDeck(const QString &name);
+    QVariantList libraryCardList() const;
     bool canUndo() const { return m_history.canUndo(); }
     QVariantMap lastImport() const { return m_lastImport; }
     bool canRedo() const { return m_history.canRedo(); }
@@ -190,6 +209,12 @@ public slots:
     Q_INVOKABLE void reviewWhenEmpty(int count);
     // Home's All-decks Review action. Leaves Current Deck alone.
     Q_INVOKABLE void startAllDue();
+    // A Test runs through the Current Deck without scheduling anything.
+    Q_INVOKABLE void startTest();
+    // The Test summary actions: cram only the missed Cards, or copy them into
+    // a new Deck.
+    Q_INVOKABLE void studyTestMissed();
+    Q_INVOKABLE bool createDeckFromTestMissed(const QString &name);
     // Dialog actions return true when the write was accepted, so QML can keep
     // the dialog open with its input intact when the backend rejects it.
     Q_INVOKABLE bool newDeck(const QString &name);
@@ -239,6 +264,7 @@ signals:
     void statusChanged();
     void cardsChanged();
     void cardFilterChanged();
+    void libraryDeckChanged();
     void historyChanged();
     void lastImportChanged();
     void settingsChanged();
@@ -271,6 +297,7 @@ private:
     // that scope; any other study entry point drops it.
     bool m_allDueSession = false;
     QString m_cardFilter;
+    QString m_libraryDeck;
     mutable QVariantList m_cardListCache;
     mutable QVariantList m_deckSummariesCache;
     mutable QVariantList m_deckSelectorCache;

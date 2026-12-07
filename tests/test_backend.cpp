@@ -5453,3 +5453,167 @@ void TestBackend::qmlScreenOrderAndRadiusHaveOneSource() {
         QMetaObject::invokeMethod(view.window, "clampedRadius", Q_RETURN_ARG(QVariant, capped), Q_ARG(QVariant, 7)));
     QCOMPARE(capped.toInt(), qMin(7, view.theme.radius()));
 }
+
+void TestBackend::backendTestModeScoresMissesAndReusesThem() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Test", &error));
+    QVERIFY(backend.createCard("Test", "one", "ONE", "basic", {}, &error));
+    QVERIFY(backend.createCard("Test", "two", "TWO", "basic", {}, &error));
+    QVERIFY(backend.createCard("Test", "three", "THREE", "basic", {}, &error));
+    backend.selectDeck("Test");
+
+    backend.startTest();
+    QCOMPARE(backend.mode(), QString("test"));
+    QCOMPARE(backend.testSize(), 3);
+    QVERIFY(!backend.testFinished());
+
+    // Miss the first presented Card and pass the rest. The queue is shuffled,
+    // so the test reads the question rather than assuming deck order.
+    QString missedQuestion;
+    while (backend.hasCard()) {
+        if (missedQuestion.isEmpty()) {
+            missedQuestion = backend.question();
+            backend.rate(static_cast<int>(Rating::Again));
+        } else {
+            backend.rate(static_cast<int>(Rating::Good));
+        }
+    }
+    QVERIFY(backend.testFinished());
+    QCOMPARE(backend.testCorrect(), 2);
+    QCOMPARE(backend.testMissed().size(), 1);
+    QCOMPARE(backend.testMissed().first().toMap().value("question").toString(), missedQuestion);
+    // Nothing was scheduled: every Card is still New.
+    QCOMPARE(backend.deckNew(), 3);
+
+    // The summary's Cram action keeps only the missed Card.
+    backend.studyTestMissed();
+    QCOMPARE(backend.mode(), QString("cram"));
+    QVERIFY(backend.hasCard());
+    QCOMPARE(backend.question(), missedQuestion);
+
+    // The other action copies the miss into its own Deck and switches to it.
+    QVERIFY(backend.createDeckFromTestMissed("Misses"));
+    QCOMPARE(backend.currentDeck(), QString("Misses"));
+    QCOMPARE(backend.totalCards(), 4);
+    const QVariantList misses = backend.cardList();
+    QCOMPARE(misses.size(), 1);
+    QCOMPARE(misses.first().toMap().value("question").toString(), missedQuestion);
+    // The source Deck keeps all three Cards.
+    const QVariantList decks = backend.deckSummaries();
+    for (const QVariant &entry : decks) {
+        const QVariantMap deck = entry.toMap();
+        if (deck.value("name").toString() == QStringLiteral("Test"))
+            QCOMPARE(deck.value("cards").toInt(), 3);
+    }
+}
+
+void TestBackend::qmlTestShortcutAndSlashHelp() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Keys", &error));
+    QVERIFY(backend.createCard("Keys", "Q1", "A1", "basic", {}, &error));
+    backend.selectDeck("Keys");
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    auto *window = qobject_cast<QQuickWindow *>(view.window);
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    // A on Home studies every Deck's due Cards.
+    QTest::keyClick(window, Qt::Key_A);
+    QVERIFY(waitForScreen(view, QStringLiteral("study")));
+    QVERIFY(backend.allDueSession());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(waitForScreen(view, QStringLiteral("home")));
+
+    // T on Home starts a Test of the Current Deck.
+    QTest::keyClick(window, Qt::Key_T);
+    QVERIFY(waitForScreen(view, QStringLiteral("study")));
+    QCOMPARE(backend.mode(), QString("test"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(waitForScreen(view, QStringLiteral("home")));
+
+    // Slash opens help on a screen with no slash action, and closes it again.
+    QTest::keyClick(window, Qt::Key_Slash);
+    QVERIFY(QTest::qWaitFor([&] { return view.window->property("helpVisible").toBool(); }, 1000));
+    QTest::keyClick(window, Qt::Key_Slash);
+    QVERIFY(QTest::qWaitFor([&] { return !view.window->property("helpVisible").toBool(); }, 1000));
+
+    // The Library claims slash for search, so help stays shut there.
+    QVERIFY(QMetaObject::invokeMethod(view.window, "openLibrary"));
+    QVERIFY(waitForScreen(view, QStringLiteral("library")));
+    QTest::keyClick(window, Qt::Key_Slash);
+    QVERIFY(!view.window->property("helpVisible").toBool());
+    QQuickItem *search = view.item(QStringLiteral("librarySearch"));
+    QVERIFY(search);
+    QVERIFY(QTest::qWaitFor([&] { return search->hasActiveFocus(); }, 1000));
+}
+
+void TestBackend::qmlLibraryBrowsesWithoutSwitching() {
+    QTemporaryDir dir;
+    Backend backend(dir.path(), dir.filePath("state.db"));
+    QString error;
+    QVERIFY(backend.initialize(&error));
+    QVERIFY(backend.createDeck("Alpha", &error));
+    QVERIFY(backend.createCard("Alpha", "alpha card", "A", "basic", {}, &error));
+    QVERIFY(backend.createDeck("Beta", &error));
+    QVERIFY(backend.createCard("Beta", "beta one", "B1", "basic", {}, &error));
+    QVERIFY(backend.createCard("Beta", "{{c1::beta}} two", "B2", "cloze", {}, &error));
+    backend.selectDeck("Alpha");
+
+    MainWindowHarness view(backend);
+    QVERIFY(view.window);
+    QObject *libraryWindow = view.window;
+    QVERIFY(QMetaObject::invokeMethod(libraryWindow, "openLibrary"));
+    QVERIFY(waitForScreen(view, QStringLiteral("library")));
+
+    // Exactly one row carries the Current Deck's check.
+    const auto currentMark = [&](int row) {
+        const QString name = QStringLiteral("libraryDeckCurrentMark%1").arg(row);
+        QQuickItem *mark = view.item(name);
+        return mark ? mark : view.visualItem(name);
+    };
+    QVERIFY(QTest::qWaitFor([&] { return currentMark(0) != nullptr; }, 1000));
+    int visibleMarks = 0;
+    for (int row = 0; row < backend.deckSummaries().size(); ++row) {
+        QQuickItem *mark = currentMark(row);
+        if (mark && mark->isVisible())
+            ++visibleMarks;
+    }
+    QCOMPARE(visibleMarks, 1);
+    QCOMPARE(backend.currentDeck(), QString("Alpha"));
+
+    // Browsing Beta shows its Cards and leaves the Current Deck alone.
+    QVERIFY(QMetaObject::invokeMethod(libraryWindow, "browseDeck", Q_ARG(QVariant, QString("Beta"))));
+    QCOMPARE(backend.currentDeck(), QString("Alpha"));
+    QCOMPARE(backend.libraryDeck(), QString("Beta"));
+    QCOMPARE(backend.libraryCardList().size(), 2);
+    QCOMPARE(backend.cardList().size(), 1);
+    QQuickItem *switcher = view.item(QStringLiteral("librarySwitchDeckButton"));
+    QVERIFY(switcher);
+    QVERIFY(switcher->isVisible());
+    // The preview reads the Flashcard text, so a Cloze row hides its marker.
+    const QVariantList browsed = backend.libraryCardList();
+    QCOMPARE(browsed.at(1).toMap().value("displayQuestion").toString(), QString("[\u2026] two"));
+
+    // The Switch action commits the browsed Deck.
+    QVERIFY(QMetaObject::invokeMethod(libraryWindow, "switchToBrowsedDeck"));
+    QCOMPARE(backend.currentDeck(), QString("Beta"));
+    QCOMPARE(backend.libraryDeck(), QString());
+    QCOMPARE(backend.cardList().size(), 2);
+
+    // A preview opens read-only on the selected Card.
+    const QVariant card = backend.libraryCardList().first();
+    QVERIFY(QMetaObject::invokeMethod(libraryWindow, "previewCard", Q_ARG(QVariant, card)));
+    QObject *preview = view.window->findChild<QObject *>(QStringLiteral("cardPreviewDialog"));
+    QVERIFY(preview);
+    QVERIFY(QTest::qWaitFor([&] { return preview->property("opened").toBool(); }, 1000));
+    QCOMPARE(preview->property("previewQuestion").toString(), card.toMap().value("displayQuestion").toString());
+    QCOMPARE(preview->property("previewAnswer").toString(), card.toMap().value("displayAnswer").toString());
+}

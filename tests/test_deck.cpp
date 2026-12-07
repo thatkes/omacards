@@ -140,9 +140,10 @@ void TestDeck::clozeCardsHideAndReveal() {
     Card card;
     card.type = Domain::parseCardType("cloze");
     card.question = "The {{c1::cat}} sleeps.";
-    QVERIFY(DeckIO::displayQuestion(card).contains('['));
+    QCOMPARE(DeckIO::displayQuestion(card), QStringLiteral("The [\u2026] sleeps."));
     QVERIFY(!DeckIO::displayQuestion(card).contains("cat"));
-    QCOMPARE(DeckIO::displayAnswer(card), QString("The cat sleeps."));
+    // The Answer fills the blank instead of repeating the whole sentence.
+    QCOMPARE(DeckIO::displayAnswer(card), QStringLiteral("cat"));
 }
 
 void TestDeck::deckCardIdIsStableAndIgnoresType() {
@@ -221,7 +222,7 @@ void TestDeck::deckLoadPreservesUnknownTypeText() {
     const Card &cloze = deck.cards.first();
     QCOMPARE(Domain::toString(cloze.type), QString("cloze"));
     QVERIFY(DeckIO::displayQuestion(cloze).contains('['));
-    QCOMPARE(DeckIO::displayAnswer(cloze), QString("The cat sleeps."));
+    QCOMPARE(DeckIO::displayAnswer(cloze), QStringLiteral("cat"));
 
     const Card &unknown = deck.cards.at(1);
     QCOMPARE(Domain::toString(unknown.type), QString("future"));
@@ -571,21 +572,22 @@ void TestDeck::deckClozeEdgeCases() {
 
     card.question = "The {{c1::cat}} and {{c2::dog}} sleep.";
     const QString hidden = DeckIO::displayQuestion(card);
-    const QString dots(3, QChar(0x00B7));
-    QCOMPARE(hidden, QString("The [ %1 ] and [ %2 ] sleep.").arg(dots, dots));
-    QCOMPARE(DeckIO::displayAnswer(card), QString("The cat and dog sleep."));
+    const QString blank = QStringLiteral("[\u2026]");
+    // One ellipsis per blank: the old dotted run leaked the answer's length.
+    QCOMPARE(hidden, QString("The %1 and %2 sleep.").arg(blank, blank));
+    QCOMPARE(DeckIO::displayAnswer(card), QStringLiteral("cat \u00B7 dog"));
 
     // Hand-written hints are stripped like importer hints: the reveal shows
-    // only the answer and the blank is sized to the answer, not the hint.
+    // only the answers, in marker order.
     card.question = "A {{c2::cat::animal}} naps.";
-    card.answer.clear();                      // Cloze answers are derived from Q, not A.
-    const QString hintDots(3, QChar(0x00B7)); // length of "cat"
-    QCOMPARE(DeckIO::displayQuestion(card), QString("A [ %1 ] naps.").arg(hintDots));
-    QCOMPARE(DeckIO::displayAnswer(card), QString("A cat naps."));
+    card.answer.clear(); // Cloze answers are derived from Q, not A.
+    QCOMPARE(DeckIO::displayQuestion(card), QString("A %1 naps.").arg(blank));
+    QCOMPARE(DeckIO::displayAnswer(card), QStringLiteral("cat"));
 
+    // A malformed marker hides nothing and reveals nothing.
     card.question = "A {{c1::cat naps.";
     QCOMPARE(DeckIO::displayQuestion(card), card.question);
-    QCOMPARE(DeckIO::displayAnswer(card), card.question);
+    QCOMPARE(DeckIO::displayAnswer(card), QString());
 
     // Basic cards do not interpret cloze markers at all.
     card.type = Domain::parseCardType("basic");

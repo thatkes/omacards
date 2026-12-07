@@ -409,12 +409,23 @@ bool hasClozeMarker(const QString &question) {
 }
 
 // Cloze cards keep the full sentence in Q and the answer is derived from the
-// {{c1::hidden}} markers, so agents can write them by hand.
-static QString stripCloze(const QString &text, bool reveal) {
-    return replaceMatches(text, clozeMarker(), [reveal](const QRegularExpressionMatch &m) {
-        const QString answer = m.captured(1);
-        return reveal ? answer : QStringLiteral("[ %1 ]").arg(QString(answer.length(), QChar(0x00B7)));
-    });
+// {{c1::hidden}} markers, so agents can write them by hand. A hidden blank is
+// one ellipsis in brackets: the old dotted run showed how long the answer was
+// and read as punctuation rather than a gap.
+static QString hideCloze(const QString &text) {
+    return replaceMatches(text, clozeMarker(),
+                          [](const QRegularExpressionMatch &) { return QStringLiteral("[\u2026]"); });
+}
+
+// The Answer of a Cloze card is the text its blanks hide. The Question already
+// shows the sentence, so revealing it must not repeat the whole card; several
+// markers read as a short list in marker order.
+static QString clozeAnswers(const QString &text) {
+    QStringList answers;
+    auto matches = clozeMarker().globalMatch(text);
+    while (matches.hasNext())
+        answers << matches.next().captured(1).trimmed();
+    return answers.join(QStringLiteral(" \u00B7 "));
 }
 
 QString contentHash(const Card &card) {
@@ -431,13 +442,13 @@ QString safeFileName(const QString &name) {
 
 QString displayQuestion(const Card &card) {
     if (card.type.kind == CardType::Cloze)
-        return stripCloze(card.question, false);
+        return hideCloze(card.question);
     return card.question;
 }
 
 QString displayAnswer(const Card &card) {
     if (card.type.kind == CardType::Cloze)
-        return stripCloze(card.question, true);
+        return clozeAnswers(card.question);
     return card.answer;
 }
 

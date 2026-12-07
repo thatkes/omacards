@@ -37,6 +37,25 @@ ApplicationWindow {
     readonly property var screenOrder: ["home", "study", "library", "settings"]
     readonly property int screenIndex: Math.max(0, screenOrder.indexOf(screen))
 
+    // Keys each screen handles in its own switch inside keyHandler. A global
+    // fallback such as / → help consults this table, so teaching a screen a new
+    // key is one switch case plus one entry here and the fallback follows.
+    readonly property var screenShortcutKeys: ({
+        home: [Qt.Key_BracketLeft, Qt.Key_BracketRight, Qt.Key_Space, Qt.Key_Return,
+               Qt.Key_Enter, Qt.Key_R, Qt.Key_C, Qt.Key_A, Qt.Key_T],
+        study: [Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Up, Qt.Key_Down,
+                Qt.Key_K, Qt.Key_J, Qt.Key_1, Qt.Key_A, Qt.Key_Left, Qt.Key_2, Qt.Key_G,
+                Qt.Key_Right, Qt.Key_R, Qt.Key_C, Qt.Key_M, Qt.Key_BracketLeft,
+                Qt.Key_BracketRight, Qt.Key_T],
+        library: [Qt.Key_J, Qt.Key_Down, Qt.Key_K, Qt.Key_Up, Qt.Key_Return, Qt.Key_Enter,
+                  Qt.Key_Delete, Qt.Key_Backspace, Qt.Key_Slash, Qt.Key_P],
+        settings: []
+    })
+    function screenHandlesKey(key) {
+        const keys = win.screenShortcutKeys[win.screen]
+        return !!keys && keys.indexOf(key) >= 0
+    }
+
     property string screen: "home"
     property bool helpVisible: false
     property bool statsVisible: false
@@ -66,8 +85,42 @@ ApplicationWindow {
         return Math.min(cap, theme.radius)
     }
 
+    // The Library's visible Cards follow a browsed Deck when one is chosen, so
+    // every index helper reads the same list the ListView shows.
+    function libraryCards() {
+        return backend.libraryCardList
+    }
+
+    function libraryDeckName() {
+        return backend.libraryDeck.length > 0 ? backend.libraryDeck : backend.currentDeck
+    }
+
+    // The Library lists decks in file order, not selector order, so its rows
+    // need their own index lookup.
+    function libraryDeckIndex(name) {
+        const list = backend.deckList
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].name === name)
+                return i
+        }
+        return -1
+    }
+
+    // Looking at another Deck never switches: only Enter or the Switch button
+    // commits, and editing stays off while a Deck is only being browsed.
+    function browseDeck(name) {
+        backend.libraryDeck = name === backend.currentDeck ? "" : name
+        cardIndex = 0
+        deckList.currentIndex = Math.max(0, win.libraryDeckIndex(name))
+    }
+
+    function switchToBrowsedDeck() {
+        if (backend.libraryDeck.length > 0)
+            requestDeckSwitch(backend.libraryDeck)
+    }
+
     function clampCardIndex() {
-        const count = backend.cardList.length
+        const count = win.libraryCards().length
         cardIndex = count === 0 ? 0 : Math.min(Math.max(cardIndex, 0), count - 1)
     }
 
@@ -118,6 +171,39 @@ ApplicationWindow {
         keyHandler.forceActiveFocus()
     }
 
+    // A Test runs through the Current Deck once and schedules nothing. T burns
+    // a fresh run; the summary hands its misses to Cram or to a new Deck.
+    function startTest() {
+        closeDeckPicker()
+        backend.startTest()
+        resetStudyScroll()
+        screen = "study"
+        keyHandler.forceActiveFocus()
+    }
+
+    function studyTestMissed() {
+        backend.studyTestMissed()
+        resetStudyScroll()
+        keyHandler.forceActiveFocus()
+    }
+
+    // Library preview shows the Flashcard as Study presents it, without
+    // starting a session or touching scheduling state.
+    function previewCard(card) {
+        if (!card)
+            return
+        cardPreviewDialog.previewQuestion = card.displayQuestion || card.question
+        cardPreviewDialog.previewAnswer = card.displayAnswer || card.answer
+        cardPreviewDialog.previewMeta = [card.tags, card.dueText]
+                .filter(function(part) { return part && part.length > 0 })
+                .join(" · ")
+        cardPreviewDialog.open()
+    }
+
+    function previewSelectedCard() {
+        previewCard(win.selectedCard())
+    }
+
     function clearLibraryFilter() {
         if (backend.cardFilter.length > 0 || librarySearch.text.length > 0) {
             backend.setCardFilter("")
@@ -138,7 +224,7 @@ ApplicationWindow {
         }
         clearLibraryFilter()
         backend.selectDeck(name)
-        deckList.currentIndex = Math.max(0, win.deckIndex(name))
+        deckList.currentIndex = Math.max(0, win.libraryDeckIndex(name))
         cardIndex = 0
     }
 
@@ -147,7 +233,7 @@ ApplicationWindow {
             return
         clearLibraryFilter()
         backend.selectDeck(pendingLibraryDeck)
-        deckList.currentIndex = Math.max(0, win.deckIndex(pendingLibraryDeck))
+        deckList.currentIndex = Math.max(0, win.libraryDeckIndex(pendingLibraryDeck))
         pendingLibraryDeck = ""
         cardIndex = 0
         deckSwitchDialog.close()
@@ -156,6 +242,7 @@ ApplicationWindow {
     function goHome() {
         closeDeckPicker()
         clearLibraryFilter()
+        backend.libraryDeck = ""
         libraryReturnToStudy = false
         screen = "home"
         helpVisible = false
@@ -166,6 +253,7 @@ ApplicationWindow {
     function openLibrary() {
         closeDeckPicker()
         libraryReturnToStudy = false
+        backend.libraryDeck = ""
         backend.refresh()
         screen = "library"
         clampCardIndex()
@@ -173,7 +261,7 @@ ApplicationWindow {
     }
 
     function selectLibraryCardById(id) {
-        const list = backend.cardList
+        const list = win.libraryCards()
         for (let i = 0; i < list.length; ++i) {
             if (list[i].id === id) {
                 cardIndex = i
@@ -188,6 +276,7 @@ ApplicationWindow {
     // refresh here: the session queue, reveal and scroll must survive the trip.
     function openLibraryFromStudy() {
         closeDeckPicker()
+        backend.libraryDeck = ""
         libraryReturnToStudy = true
         screen = "library"
         cardIndex = -1
@@ -206,13 +295,14 @@ ApplicationWindow {
 
     function returnFromLibrary() {
         clearLibraryFilter()
+        backend.libraryDeck = ""
         screen = "study"
         libraryReturnToStudy = false
         keyHandler.forceActiveFocus()
     }
 
     function moveCardSelection(delta) {
-        const count = backend.cardList.length
+        const count = win.libraryCards().length
         if (count === 0)
             return
         let next = cardIndex + delta
@@ -223,18 +313,23 @@ ApplicationWindow {
     }
 
     function selectedCard() {
-        const list = backend.cardList
+        const list = win.libraryCards()
         if (list.length === 0 || cardIndex < 0 || cardIndex >= list.length)
             return null
         return list[cardIndex]
     }
 
     function editSelectedCard() {
+        // Another Deck is read-only until it becomes the Current Deck.
+        if (backend.libraryDeck.length > 0)
+            return
         const card = selectedCard()
         if (card) openEditor(card)
     }
 
     function removeSelectedCard() {
+        if (backend.libraryDeck.length > 0)
+            return
         const card = selectedCard()
         if (card) backend.removeCard(card.id)
     }
@@ -798,6 +893,7 @@ ApplicationWindow {
     component LinkButton: Label {
         id: link
         signal clicked()
+        opacity: enabled ? 1 : 0.4
         color: hover.hovered || activeFocus ? theme.accent : muted
         font.pixelSize: 12
         font.family: "monospace"
@@ -844,9 +940,12 @@ ApplicationWindow {
         border.color: win.border
     }
 
+    // Fields size themselves so placeholder text sits inside the box instead of
+    // hugging its top edge, and every dialog field is the same height.
     component InputField: TextField {
         color: win.text
         activeFocusOnTab: true
+        implicitHeight: 40
         Accessible.role: Accessible.EditableText
         Accessible.name: placeholderText.length > 0 ? placeholderText : qsTr("Text input")
         placeholderTextColor: win.muted
@@ -855,6 +954,9 @@ ApplicationWindow {
         font.pixelSize: 14
         leftPadding: 12
         rightPadding: 12
+        topPadding: 9
+        bottomPadding: 9
+        verticalAlignment: TextInput.AlignVCenter
         background: Rectangle {
             color: win.raised
             radius: win.clampedRadius(7)
@@ -869,6 +971,7 @@ ApplicationWindow {
         selectionColor: win.withAlpha(theme.accent, 0.35)
         selectedTextColor: win.text
         font.pixelSize: 14
+        implicitHeight: 84
         leftPadding: 12
         rightPadding: 12
         topPadding: 10
@@ -879,6 +982,85 @@ ApplicationWindow {
             radius: win.clampedRadius(7)
             border.width: 1
             border.color: parent.activeFocus ? win.withAlpha(theme.accent, 0.7) : win.border
+        }
+    }
+
+    // The app-styled drop-down. A plain ComboBox keeps the Material look, which
+    // does not match the raised fields around it, so content, indicator, popup
+    // and rows are drawn in the same ink as InputField.
+    component SelectField: ComboBox {
+        id: select
+        activeFocusOnTab: true
+        implicitHeight: 40
+        font.pixelSize: 14
+        leftPadding: 12
+        rightPadding: 34
+        Accessible.role: Accessible.ComboBox
+        Accessible.name: select.displayText
+
+        contentItem: Label {
+            leftPadding: select.leftPadding
+            rightPadding: select.rightPadding
+            text: select.displayText
+            color: win.text
+            font: select.font
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+
+        indicator: Label {
+            x: select.width - width - 12
+            y: (select.height - height) / 2
+            text: "\u25BE"
+            color: win.muted
+            font.pixelSize: 10
+        }
+
+        background: Rectangle {
+            implicitHeight: 40
+            color: win.raised
+            radius: win.clampedRadius(7)
+            border.width: 1
+            border.color: select.activeFocus ? win.withAlpha(theme.accent, 0.7) : win.border
+        }
+
+        delegate: ItemDelegate {
+            id: option
+            width: select.width
+            implicitHeight: 34
+            text: select.textRole.length > 0 ? modelData[select.textRole] : modelData
+            background: Rectangle {
+                color: option.highlighted ? win.withAlpha(theme.accent, 0.2) : "transparent"
+            }
+            contentItem: Label {
+                text: option.text
+                color: win.text
+                font.pixelSize: 14
+                leftPadding: 12
+                rightPadding: 12
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+        }
+
+        popup: Popup {
+            y: select.height + 4
+            width: select.width
+            implicitHeight: contentItem.implicitHeight + 8
+            padding: 4
+            background: Rectangle {
+                color: theme.background
+                radius: win.clampedRadius(8)
+                border.width: 1
+                border.color: win.border
+            }
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: select.popup.visible ? select.delegateModel : null
+                currentIndex: select.highlightedIndex
+                ScrollIndicator.vertical: ScrollIndicator { }
+            }
         }
     }
 
@@ -921,7 +1103,8 @@ ApplicationWindow {
                 // key while open. This guard must stay above undo/redo so a
                 // shortcut behind an owner cannot edit the Deck.
                 if (newDeckDialog.opened || newCardDialog.opened || importDialog.opened
-                        || editCardDialog.opened || deleteDeckDialog.opened || studyCardDialog.opened) {
+                        || editCardDialog.opened || deleteDeckDialog.opened || studyCardDialog.opened
+                        || cardPreviewDialog.opened || testDeckDialog.opened) {
                     if (event.key === Qt.Key_Escape) {
                         newDeckDialog.close()
                         newCardDialog.close()
@@ -929,6 +1112,8 @@ ApplicationWindow {
                         editCardDialog.close()
                         deleteDeckDialog.close()
                         studyCardDialog.close()
+                        cardPreviewDialog.close()
+                        testDeckDialog.close()
                         keyHandler.forceActiveFocus()
                         event.accepted = true
                     }
@@ -941,8 +1126,11 @@ ApplicationWindow {
                 }
 
                 if (helpVisible || statsVisible) {
+                    // Slash opens help, so it closes it too; Stats keeps its own
+                    // S and Escape because it has no slash entry point.
                     if (event.key === Qt.Key_Escape || event.key === Qt.Key_Question
-                            || event.key === Qt.Key_F1 || event.key === Qt.Key_S) {
+                            || event.key === Qt.Key_F1 || event.key === Qt.Key_S
+                            || (helpVisible && event.key === Qt.Key_Slash)) {
                         helpVisible = false
                         statsVisible = false
                         event.accepted = true
@@ -961,6 +1149,15 @@ ApplicationWindow {
                         backend.redo()
                         event.accepted = true
                     }
+                    return
+                }
+
+                // Global fallback for slash: a screen that lists the key in
+                // screenShortcutKeys binds it in its own block below; every
+                // other screen gets the shortcut overlay.
+                if (event.key === Qt.Key_Slash && !win.screenHandlesKey(Qt.Key_Slash)) {
+                    helpVisible = true
+                    event.accepted = true
                     return
                 }
 
@@ -1047,6 +1244,14 @@ ApplicationWindow {
                         startStudy("cram")
                         event.accepted = true
                         break
+                    case Qt.Key_A:
+                        win.studyAllDue()
+                        event.accepted = true
+                        break
+                    case Qt.Key_T:
+                        win.startTest()
+                        event.accepted = true
+                        break
                     }
                     return
                 }
@@ -1106,6 +1311,10 @@ ApplicationWindow {
                         studyPicker.openAtCurrent()
                         event.accepted = true
                         break
+                    case Qt.Key_T:
+                        win.startTest()
+                        event.accepted = true
+                        break
                     }
                 }
 
@@ -1133,6 +1342,10 @@ ApplicationWindow {
                         break
                     case Qt.Key_Slash:
                         librarySearch.forceActiveFocus()
+                        event.accepted = true
+                        break
+                    case Qt.Key_P:
+                        win.previewSelectedCard()
                         event.accepted = true
                         break
                     }
@@ -1291,8 +1504,17 @@ ApplicationWindow {
                                 ActionButton {
                                     objectName: "homeStudyAllDueButton"
                                     label: qsTr("Study all due")
+                                    hint: "A"
                                     enabled: backend.totalCards > 0 && backend.dueCount > 0
                                     onClicked: win.studyAllDue()
+                                }
+
+                                ActionButton {
+                                    objectName: "homeTestButton"
+                                    label: qsTr("Test me")
+                                    hint: "T"
+                                    enabled: backend.totalCards > 0
+                                    onClicked: win.startTest()
                                 }
 
                                 ActionButton {
@@ -1357,7 +1579,9 @@ ApplicationWindow {
                                         objectName: "studyModeLabel"
                                         text: backend.mode === "cram"
                                               ? qsTr("Cram · endless, in-session boxes")
-                                              : qsTr("Review · FSRS-5 scheduling")
+                                              : backend.mode === "test"
+                                                  ? qsTr("Test · one pass, nothing scheduled")
+                                                  : qsTr("Review · FSRS-5 scheduling")
                                         color: win.muted
                                         font.pixelSize: 12
                                     }
@@ -1413,10 +1637,14 @@ ApplicationWindow {
                                         objectName: "cramLeitnerBoxLabel"
                                         text: {
                                             if (!backend.hasCard)
-                                                return qsTr("SESSION")
-                                            return backend.mode === "cram"
-                                                   ? qsTr("CRAM · BOX %1 OF 5").arg(backend.currentLeitnerBox)
-                                                   : qsTr("REVIEW · %1 DUE").arg(backend.sessionScheduledDue)
+                                                return backend.testFinished
+                                                       ? qsTr("TEST COMPLETE") : qsTr("SESSION")
+                                            if (backend.mode === "cram")
+                                                return qsTr("CRAM · BOX %1 OF 5").arg(backend.currentLeitnerBox)
+                                            if (backend.mode === "test")
+                                                return qsTr("TEST · %1 OF %2")
+                                                        .arg(backend.reviewed + 1).arg(backend.testSize)
+                                            return qsTr("REVIEW · %1 DUE").arg(backend.sessionScheduledDue)
                                         }
                                         color: win.muted
                                         font.pixelSize: 12
@@ -1601,7 +1829,7 @@ ApplicationWindow {
                                         objectName: "studyEmptyMessage"
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
-                                        visible: !backend.hasCard
+                                        visible: !backend.hasCard && !backend.testFinished
 
                                         ColumnLayout {
                                             anchors.centerIn: parent
@@ -1659,6 +1887,119 @@ ApplicationWindow {
                                             }
                                         }
                                     }
+
+                                    // A finished Test replaces the caught-up copy
+                                    // with its score and the Cards it missed.
+                                    Item {
+                                        objectName: "studyTestSummary"
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        visible: backend.testFinished
+
+                                        ColumnLayout {
+                                            anchors.centerIn: parent
+                                            width: Math.min(parent.width - 96, 660)
+                                            spacing: 14
+
+                                            Label {
+                                                Layout.fillWidth: true
+                                                horizontalAlignment: Text.AlignHCenter
+                                                text: qsTr("Test complete")
+                                                color: win.text
+                                                font.pixelSize: 34
+                                                font.weight: Font.DemiBold
+                                            }
+
+                                            Label {
+                                                objectName: "studyTestScore"
+                                                Layout.fillWidth: true
+                                                horizontalAlignment: Text.AlignHCenter
+                                                wrapMode: Text.Wrap
+                                                text: backend.testMissed.length === 0
+                                                      ? qsTr("All %1 correct.").arg(backend.testSize)
+                                                      : qsTr("%1 of %2 correct · %3 to review")
+                                                            .arg(backend.testCorrect).arg(backend.testSize)
+                                                            .arg(backend.testMissed.length)
+                                                color: win.soft
+                                                font.pixelSize: 15
+                                            }
+
+                                            ScrollView {
+                                                id: testMissScroll
+                                                objectName: "studyTestMissedList"
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: Math.min(150, testMissedColumn.implicitHeight)
+                                                visible: backend.testMissed.length > 0
+                                                clip: true
+                                                contentWidth: width
+                                                contentHeight: testMissedColumn.implicitHeight
+                                                ScrollBar.vertical: ScrollBar {
+                                                    policy: ScrollBar.AlwaysOn
+                                                    visible: size < 0.999
+                                                }
+
+                                                ColumnLayout {
+                                                    id: testMissedColumn
+                                                    width: testMissScroll.width
+                                                    spacing: 4
+
+                                                    Repeater {
+                                                        model: backend.testMissed
+
+                                                        RowLayout {
+                                                            Layout.fillWidth: true
+                                                            spacing: 8
+
+                                                            Label {
+                                                                text: "·"
+                                                                color: theme.accent
+                                                                font.pixelSize: 13
+                                                            }
+                                                            Label {
+                                                                Layout.fillWidth: true
+                                                                text: modelData.displayQuestion
+                                                                color: win.soft
+                                                                font.pixelSize: 13
+                                                                maximumLineCount: 1
+                                                                elide: Text.ElideRight
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            RowLayout {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                spacing: 10
+
+                                                ActionButton {
+                                                    objectName: "studyTestStudyMissedButton"
+                                                    primary: true
+                                                    label: qsTr("Study missed")
+                                                    hint: "C"
+                                                    enabled: backend.testMissed.length > 0
+                                                    onClicked: win.studyTestMissed()
+                                                }
+                                                ActionButton {
+                                                    objectName: "studyTestSaveDeckButton"
+                                                    label: qsTr("Missed → new deck")
+                                                    enabled: backend.testMissed.length > 0
+                                                    onClicked: testDeckDialog.open()
+                                                }
+                                                ActionButton {
+                                                    objectName: "studyTestRetestButton"
+                                                    label: qsTr("Test again")
+                                                    hint: "T"
+                                                    onClicked: win.startTest()
+                                                }
+                                                ActionButton {
+                                                    label: qsTr("Back home")
+                                                    hint: "Esc"
+                                                    onClicked: win.goHome()
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
 
                                 MouseArea {
@@ -1677,7 +2018,7 @@ ApplicationWindow {
                                 ActionButton {
                                     objectName: "studyAgainButton"
                                     danger: true
-                                    label: qsTr("Again")
+                                    label: backend.mode === "test" ? qsTr("Missed") : qsTr("Again")
                                     hint: "1"
                                     enabled: backend.hasCard && backend.showingAnswer
                                     onClicked: { backend.rate(1); keyHandler.forceActiveFocus() }
@@ -1686,7 +2027,7 @@ ApplicationWindow {
                                 ActionButton {
                                     objectName: "studyGoodButton"
                                     primary: true
-                                    label: qsTr("Good")
+                                    label: backend.mode === "test" ? qsTr("Got it") : qsTr("Good")
                                     hint: "2"
                                     enabled: backend.hasCard && backend.showingAnswer
                                     onClicked: { backend.rate(3); keyHandler.forceActiveFocus() }
@@ -1788,7 +2129,7 @@ ApplicationWindow {
                                             spacing: 6
                                             model: backend.deckList
                                             activeFocusOnTab: true
-                                            currentIndex: Math.max(0, win.deckIndex(backend.currentDeck))
+                                            currentIndex: Math.max(0, win.libraryDeckIndex(win.libraryDeckName()))
                                             Accessible.role: Accessible.List
                                             Accessible.name: qsTr("Decks")
                                             Keys.onDownPressed: function(event) {
@@ -1817,6 +2158,7 @@ ApplicationWindow {
                                             delegate: Rectangle {
                                                 id: deckRow
                                                 required property var modelData
+                                                required property int index
                                                 width: ListView.view.width
                                                 height: 58
                                                 radius: win.clampedRadius(8)
@@ -1844,13 +2186,32 @@ ApplicationWindow {
                                                     anchors.rightMargin: 10
                                                     spacing: 2
 
-                                                    Label {
+                                                    RowLayout {
                                                         Layout.fillWidth: true
-                                                        text: modelData.name
-                                                        color: win.text
-                                                        font.pixelSize: 14
-                                                        font.weight: Font.DemiBold
-                                                        elide: Text.ElideRight
+                                                        spacing: 6
+
+                                                        Label {
+                                                            Layout.fillWidth: true
+                                                            text: modelData.name
+                                                            color: win.text
+                                                            font.pixelSize: 14
+                                                            font.weight: Font.DemiBold
+                                                            elide: Text.ElideRight
+                                                        }
+
+                                                        // The Current Deck carries the same check
+                                                        // as the Deck selector, not a pill.
+                                                        Label {
+                                                            objectName: "libraryDeckCurrentMark" + index
+                                                            visible: modelData.isCurrent
+                                                            text: "\u2713"
+                                                            color: theme.green
+                                                            font.pixelSize: 14
+                                                            font.weight: Font.DemiBold
+                                                            ToolTip.text: qsTr("Current deck")
+                                                            ToolTip.visible: modelData.isCurrent && hover.hovered
+                                                            ToolTip.delay: 0
+                                                        }
                                                     }
                                                     Label {
                                                         Layout.fillWidth: true
@@ -1865,13 +2226,13 @@ ApplicationWindow {
 
                                                 HoverHandler { id: hover }
 
+                                                // A click only browses this Deck: its Cards
+                                                // show on the right while the Current Deck,
+                                                // and its scheduling, stay untouched.
                                                 MouseArea {
                                                     anchors.fill: parent
                                                     cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        win.requestDeckSwitch(deckRow.modelData.name)
-                                                        win.cardIndex = 0
-                                                    }
+                                                    onClicked: win.browseDeck(deckRow.modelData.name)
                                                 }
                                             }
                                         }
@@ -1895,9 +2256,10 @@ ApplicationWindow {
                                                 Layout.fillWidth: true
                                                 spacing: 2
                                                 Label {
+                                                    objectName: "libraryDeckLabel"
                                                     Layout.fillWidth: true
-                                                    text: backend.currentDeck.length > 0
-                                                          ? backend.currentDeck : qsTr("No deck selected")
+                                                    text: win.libraryDeckName().length > 0
+                                                          ? win.libraryDeckName() : qsTr("No deck selected")
                                                     color: win.text
                                                     font.pixelSize: 20
                                                     font.weight: Font.DemiBold
@@ -1908,12 +2270,26 @@ ApplicationWindow {
                                                     Layout.fillWidth: true
                                                     // Scheduled counts the whole Deck;
                                                     // the card count follows the search.
-                                                    text: backend.cardList.length + (backend.cardList.length === 1 ? qsTr(" card") : qsTr(" cards"))
-                                                          + " · " + backend.deckScheduledDue + qsTr(" due")
-                                                          + " · " + backend.deckScheduled + qsTr(" scheduled")
+                                                    text: {
+                                                        const cards = win.libraryCards().length
+                                                        const cardText = cards + (cards === 1 ? qsTr(" card") : qsTr(" cards"))
+                                                        if (backend.libraryDeck.length > 0)
+                                                            return cardText + " · " + qsTr("viewing · read-only")
+                                                        return cardText + " · " + backend.deckScheduledDue + qsTr(" due")
+                                                               + " · " + backend.deckScheduled + qsTr(" scheduled")
+                                                    }
                                                     color: win.muted
                                                     font.pixelSize: 12
                                                 }
+                                            }
+
+                                            ActionButton {
+                                                objectName: "librarySwitchDeckButton"
+                                                compact: true
+                                                primary: true
+                                                visible: backend.libraryDeck.length > 0
+                                                label: qsTr("Switch to this deck")
+                                                onClicked: win.switchToBrowsedDeck()
                                             }
 
                                             ActionButton {
@@ -1988,9 +2364,9 @@ ApplicationWindow {
                                             Label {
                                                 objectName: "libraryMatchCount"
                                                 visible: backend.cardFilter.length > 0
-                                                text: backend.cardList.length === 1
+                                                text: win.libraryCards().length === 1
                                                       ? qsTr("1 match")
-                                                      : qsTr("%1 matches").arg(backend.cardList.length)
+                                                      : qsTr("%1 matches").arg(win.libraryCards().length)
                                                 color: win.muted
                                                 font.pixelSize: 11
                                             }
@@ -2008,11 +2384,13 @@ ApplicationWindow {
 
                                         Label {
                                             Layout.fillWidth: true
-                                            visible: backend.cardList.length === 0
+                                            visible: win.libraryCards().length === 0
                                             wrapMode: Text.WordWrap
                                             text: backend.cardFilter.length > 0
                                                   ? qsTr("No cards match “%1”.").arg(backend.cardFilter)
-                                                  : qsTr("No cards yet. Press N to add one, or I to import.")
+                                                  : backend.libraryDeck.length > 0
+                                                      ? qsTr("This deck has no cards.")
+                                                      : qsTr("No cards yet. Press N to add one, or I to import.")
                                             color: win.muted
                                             font.pixelSize: 12
                                         }
@@ -2024,7 +2402,7 @@ ApplicationWindow {
                                             Layout.fillHeight: true
                                             clip: true
                                             spacing: 6
-                                            model: backend.cardList
+                                            model: backend.libraryCardList
                                             Accessible.role: Accessible.List
                                             Accessible.name: qsTr("Cards")
                                             ScrollBar.vertical: ScrollBar {
@@ -2067,7 +2445,7 @@ ApplicationWindow {
 
                                                         Label {
                                                             Layout.fillWidth: true
-                                                            text: modelData.question
+                                                            text: modelData.displayQuestion
                                                             color: win.text
                                                             font.pixelSize: 13
                                                             maximumLineCount: 1
@@ -2084,11 +2462,18 @@ ApplicationWindow {
                                                     }
 
                                                     LinkButton {
+                                                        objectName: "libraryPreviewCard" + index
+                                                        text: qsTr("Preview")
+                                                        onClicked: win.previewCard(cardRow.modelData)
+                                                    }
+                                                    LinkButton {
                                                         text: qsTr("Edit")
+                                                        enabled: backend.libraryDeck.length === 0
                                                         onClicked: win.openEditor(cardRow.modelData)
                                                     }
                                                     LinkButton {
                                                         text: qsTr("Delete")
+                                                        enabled: backend.libraryDeck.length === 0
                                                         color: hover.hovered ? theme.red : win.muted
                                                         onClicked: backend.removeCard(cardRow.modelData.id)
                                                     }
@@ -2111,7 +2496,9 @@ ApplicationWindow {
                                         RowLayout {
                                             Layout.fillWidth: true
                                             Label {
-                                                text: qsTr("J/K move · Enter edit · Del delete · / search · Ctrl+Z undo")
+                                                text: backend.libraryDeck.length > 0
+                                                      ? qsTr("P preview · J/K move · read-only until you switch")
+                                                      : qsTr("J/K move · P preview · Enter edit · Del delete · / search · Ctrl+Z undo")
                                                 color: win.muted
                                                 font.pixelSize: 11
                                             }
@@ -2130,6 +2517,7 @@ ApplicationWindow {
                     // ------------------------------------------------ settings
                     Item {
                         ScrollView {
+                            id: settingsScrollView
                             objectName: "settingsScrollView"
                             anchors.fill: parent
                             clip: true
@@ -2626,9 +3014,19 @@ ApplicationWindow {
                             model: [
                                 { keys: "Space", action: qsTr("Start review, Reveal the Flashcard, or continue") },
                                 { keys: "↑ / ↓", action: qsTr("Scroll a long card, or Reveal at the end") },
-                                { keys: "1 / A / ←", action: qsTr("Again") },
-                                { keys: "2 / G / →", action: qsTr("Good") },
+                                { keys: "1 / A / ←", action: qsTr("Again; Missed during a Test") },
+                                { keys: "2 / G / →", action: qsTr("Good; Got it during a Test") },
                                 { keys: "R / C", action: qsTr("Review or cram mode") },
+                                {
+                                    keys: "A",
+                                    action: qsTr("From Home, study every deck's due cards"),
+                                    objectName: "helpStudyAllDueRow"
+                                },
+                                {
+                                    keys: "T",
+                                    action: qsTr("From Home or Study, test the Current Deck once without scheduling anything; the summary can cram or save what you missed"),
+                                    objectName: "helpTestRow"
+                                },
                                 {
                                     keys: "[ / ]",
                                     action: qsTr("Open the Deck selector on Home or in the Study header, move the Candidate deck, commit with Enter or cancel with Escape"),
@@ -2648,7 +3046,8 @@ ApplicationWindow {
                                 { keys: "M", action: qsTr("Open card actions in Study to pause, suspend or delete the current card") },
                                 { keys: "Enter", action: qsTr("Edit the selected card in the library") },
                                 { keys: "Del", action: qsTr("Delete the selected card in the library") },
-                                { keys: "/", action: qsTr("Focus library search") },
+                                { keys: "/", action: qsTr("Focus library search; on every other screen it opens this overlay") },
+                                { keys: "P", action: qsTr("Preview the selected card in the library") },
                                 { keys: "S", action: qsTr("Stats for today and this session") },
                                 { keys: ",", action: qsTr("Settings") },
                                 { keys: "N / D", action: qsTr("New card or new deck") },
@@ -2984,8 +3383,10 @@ ApplicationWindow {
 
             RowLayout {
                 Layout.fillWidth: true
-                ComboBox {
+                SelectField {
                     id: newType
+                    objectName: "newCardTypeSelect"
+                    implicitWidth: 130
                     model: [qsTr("Basic"), qsTr("Cloze")]
                 }
                 InputField {
@@ -3104,8 +3505,10 @@ ApplicationWindow {
 
             RowLayout {
                 Layout.fillWidth: true
-                ComboBox {
+                SelectField {
                     id: editType
+                    objectName: "editCardTypeSelect"
+                    implicitWidth: 130
                     model: [qsTr("Basic"), qsTr("Cloze")]
                 }
                 InputField {
@@ -3287,6 +3690,194 @@ ApplicationWindow {
         }
     }
 
+    // Read-only Flashcard preview from the Library: the same text Study shows,
+    // including a Cloze card's hidden blanks, without starting a session.
+    Dialog {
+        id: cardPreviewDialog
+        objectName: "cardPreviewDialog"
+        property string previewQuestion: ""
+        property string previewAnswer: ""
+        property string previewMeta: ""
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(560, win.width - 40)
+        padding: 24
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle {
+            color: win.panel
+            radius: win.clampedRadius(12)
+            border.width: 1
+            border.color: win.withAlpha(theme.accent, 0.4)
+        }
+        onClosed: keyHandler.forceActiveFocus()
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 14
+
+            RowLayout {
+                Layout.fillWidth: true
+
+                Label {
+                    text: qsTr("Card preview")
+                    color: win.text
+                    font.pixelSize: 19
+                    font.weight: Font.DemiBold
+                }
+
+                Item { Layout.fillWidth: true }
+
+                LinkButton {
+                    objectName: "cardPreviewClose"
+                    text: qsTr("Close (Esc)")
+                    onClicked: cardPreviewDialog.close()
+                }
+            }
+
+            Label {
+                objectName: "cardPreviewQuestion"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: cardPreviewDialog.previewQuestion
+                color: win.text
+                font.pixelSize: 22
+                font.weight: Font.DemiBold
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                height: 1
+                color: win.border
+            }
+
+            Label {
+                objectName: "cardPreviewAnswer"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: cardPreviewDialog.previewAnswer
+                color: theme.accent
+                font.pixelSize: 17
+            }
+
+            Label {
+                objectName: "cardPreviewMeta"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: cardPreviewDialog.previewMeta
+                color: win.muted
+                font.pixelSize: 11
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                ActionButton {
+                    label: qsTr("Close")
+                    hint: "Esc"
+                    onClicked: cardPreviewDialog.close()
+                }
+            }
+        }
+    }
+
+    // The Test summary's second action: copy the missed Cards into a new Deck.
+    Dialog {
+        id: testDeckDialog
+        objectName: "testDeckDialog"
+        property string errorText: ""
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(460, win.width - 40)
+        padding: 24
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle {
+            color: win.panel
+            radius: win.clampedRadius(12)
+            border.width: 1
+            border.color: win.border
+        }
+        function submit() {
+            const name = testDeckName.text.trim()
+            if (name.length === 0) {
+                errorText = qsTr("Enter a deck name.")
+                return
+            }
+            errorText = ""
+            if (!backend.createDeckFromTestMissed(name))
+                return
+            close()
+            win.goHome()
+        }
+        onOpened: {
+            errorText = ""
+            testDeckName.text = qsTr("%1 missed").arg(backend.currentDeck)
+            testDeckName.forceActiveFocus()
+            testDeckName.selectAll()
+        }
+        onClosed: keyHandler.forceActiveFocus()
+        Connections {
+            target: backend
+            function onErrorOccurred(message) {
+                if (testDeckDialog.opened)
+                    testDeckDialog.errorText = message
+            }
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 12
+
+            Label {
+                text: qsTr("New deck from misses")
+                color: win.text
+                font.pixelSize: 20
+                font.weight: Font.DemiBold
+            }
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Copies the %1 missed cards into a new deck. The original deck is unchanged.")
+                      .arg(backend.testMissed.length)
+                color: win.soft
+                font.pixelSize: 13
+            }
+
+            InputField {
+                id: testDeckName
+                objectName: "testDeckNameField"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Deck name")
+                onAccepted: testDeckDialog.submit()
+            }
+
+            Label {
+                objectName: "testDeckError"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: testDeckDialog.errorText.length > 0
+                text: testDeckDialog.errorText
+                color: theme.red
+                font.pixelSize: 12
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                ActionButton {
+                    label: qsTr("Cancel")
+                    onClicked: testDeckDialog.close()
+                }
+                ActionButton {
+                    objectName: "testDeckCreateButton"
+                    primary: true
+                    label: qsTr("Create deck")
+                    onClicked: testDeckDialog.submit()
+                }
+            }
+        }
+    }
+
     FileDialog {
         id: importFilePicker
         objectName: "importFilePicker"
@@ -3378,9 +3969,10 @@ ApplicationWindow {
                     text: qsTr("Import into")
                     color: win.muted
                     font.pixelSize: 12
+                    Layout.alignment: Qt.AlignVCenter
                 }
 
-                ComboBox {
+                SelectField {
                     id: importDeckCombo
                     objectName: "importDeckCombo"
                     Layout.fillWidth: true
@@ -3390,13 +3982,22 @@ ApplicationWindow {
                 }
             }
 
-            Label {
-                objectName: "importFormatHelp"
+            // The format note sits in the same bordered panel as the rest of the
+            // dialog rather than as loose text between two fields.
+            Panel {
                 Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: qsTr("Import .apkg, .csv, .tsv or .txt. CSV/TSV rows are question, answer, then optional comma-separated tags, in UTF-8; rows without a question or answer are skipped. .apkg needs the unzip command, and zstd for modern packages.")
-                color: win.muted
-                font.pixelSize: 12
+                implicitHeight: importFormatHelp.implicitHeight + 20
+
+                Label {
+                    id: importFormatHelp
+                    objectName: "importFormatHelp"
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    wrapMode: Text.Wrap
+                    text: qsTr("Import .apkg, .csv, .tsv or .txt. CSV/TSV rows are question, answer, then optional comma-separated tags, in UTF-8; rows without a question or answer are skipped. .apkg needs the unzip command, and zstd for modern packages.")
+                    color: win.muted
+                    font.pixelSize: 11
+                }
             }
 
             RowLayout {
