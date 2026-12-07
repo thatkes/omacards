@@ -40,6 +40,7 @@ void StudySession::setMode(const QString &mode) {
     m_progression.clear();
     m_sessionRatedIds.clear();
     m_sessionAddedIds.clear();
+    m_cramRestriction.clear();
     m_reviewed = 0;
     m_good = 0;
     emit modeChanged();
@@ -73,13 +74,30 @@ void StudySession::rebuildQueue(const QString &deckName, bool notifyStats) {
         QStringList newIds;
         m_planner.reviewIds(deckName, &dueIds, &newIds);
         m_progression.buildReview(dueIds, newIds, pending);
+    } else if (deck && m_mode == StudyMode::Test) {
+        // One pass over the whole Deck, in the same shuffled order Cram uses.
+        // Pause and Suspend apply here too; a Test has no Pending repeats.
+        QVector<Card> available;
+        for (const Card &card : deck->cards) {
+            if (!m_planner.isCardExcluded(card))
+                available << card;
+        }
+        QStringList ids;
+        for (const Card &card : m_cramOrder(available))
+            ids << card.id;
+        m_testSize = ids.size();
+        m_progression.buildReview(ids);
     } else if (deck && m_mode == StudyMode::Cram) {
         // Pause and Suspend apply to Cram too; otherwise a paused Card would
         // return on the next watcher rebuild and still lead the session.
         QVector<Card> available;
         for (const Card &card : deck->cards) {
-            if (!m_planner.isCardExcluded(card))
-                available << card;
+            if (m_planner.isCardExcluded(card))
+                continue;
+            // The Test summary can narrow Cram to the Cards it missed.
+            if (!m_cramRestriction.isEmpty() && !m_cramRestriction.contains(card.id))
+                continue;
+            available << card;
         }
         // The module only orders the Cards it is given; the injected policy
         // decides whether a rebuild shuffles them or keeps deck-file order.
@@ -122,9 +140,50 @@ void StudySession::startFresh(const QString &deckName) {
     m_progression.clear();
     m_sessionRatedIds.clear();
     m_sessionAddedIds.clear();
+    m_cramRestriction.clear();
     m_reviewed = 0;
     m_good = 0;
     rebuild(deckName);
+    emit statsChanged();
+}
+
+void StudySession::startTest(const QString &deckName) {
+    // Pressing Test again while a Test is running restarts it: a fresh shuffle
+    // and an empty miss list, without a mode-change signal that would look
+    // like a switch to another screen.
+    const bool switched = m_mode != StudyMode::Test;
+    m_mode = StudyMode::Test;
+    m_repeatTimer.stop();
+    m_progression.clear();
+    m_sessionRatedIds.clear();
+    m_sessionAddedIds.clear();
+    m_cramRestriction.clear();
+    m_reviewed = 0;
+    m_good = 0;
+    m_testMissed.clear();
+    m_testSize = 0;
+    m_testCorrect = 0;
+    if (switched)
+        emit modeChanged();
+    rebuildQueue(deckName, false);
+    emit statsChanged();
+}
+
+void StudySession::startCramSubset(const QStringList &cardIds) {
+    if (cardIds.isEmpty())
+        return;
+    m_cramRestriction.clear();
+    for (const QString &id : cardIds)
+        m_cramRestriction.insert(id);
+    m_mode = StudyMode::Cram;
+    m_repeatTimer.stop();
+    m_progression.clear();
+    m_sessionRatedIds.clear();
+    m_sessionAddedIds.clear();
+    m_reviewed = 0;
+    m_good = 0;
+    emit modeChanged();
+    rebuildQueue(m_deckName, false);
     emit statsChanged();
 }
 
@@ -259,7 +318,9 @@ bool StudySession::rate(Rating rating, double desiredRetention) {
     ++m_reviewed;
     if (rating == Rating::Good)
         ++m_good;
-    if (m_mode == StudyMode::Cram)
+    if (m_mode == StudyMode::Test)
+        answerTest(rating);
+    else if (m_mode == StudyMode::Cram)
         answerCram(rating);
     else
         answerReview(rating, desiredRetention);
@@ -304,6 +365,14 @@ void StudySession::answerCram(Rating rating) {
     m_progression.advanceCram(m_currentId, rating);
 }
 
+void StudySession::answerTest(Rating rating) {
+    if (rating == Rating::Good)
+        ++m_testCorrect;
+    else
+        m_testMissed << m_currentId;
+    m_progression.remove(m_currentId);
+}
+
 void StudySession::startRepeatTimer(qint64 waitMs) {
     m_repeatTimer.stop();
     if (m_mode == StudyMode::Review && waitMs > 0)
@@ -320,8 +389,15 @@ void StudySession::presentCard(bool notifyStats) {
         m_question.clear();
         m_answer.clear();
         m_repeatTimer.stop();
-        setStatus(cram ? tr("No cards yet. Press N to add one.")
-                       : tr("All caught up. Press C to cram or N to add a card."));
+        QString finished;
+        if (m_mode == StudyMode::Test)
+            finished = m_testSize > 0 ? tr("Test complete · %1 of %2 correct").arg(m_testCorrect).arg(m_testSize)
+                                      : tr("No cards to test. Press N to add one.");
+        else if (cram)
+            finished = tr("No cards yet. Press N to add one.");
+        else
+            finished = tr("All caught up. Press C to cram or N to add a card.");
+        setStatus(finished);
         emit cardChanged();
         return;
     }
@@ -342,6 +418,8 @@ void StudySession::presentCard(bool notifyStats) {
         const FsrsState state = m_planner.stateFor(*card);
         const double recall = state.reps > 0 ? Fsrs::retrievability(state, QDateTime::currentMSecsSinceEpoch()) : 1.0;
         setStatus(tr("Review · predicted recall %1%").arg(qRound(recall * 100)));
+    } else if (m_mode == StudyMode::Test) {
+        setStatus(tr("Test · unscheduled · card %1 of %2").arg(m_reviewed + 1).arg(m_testSize));
     } else {
         setStatus(tr("Cram · box %1 of %2 · next in %3 cards")
                       .arg(currentLeitnerBox())

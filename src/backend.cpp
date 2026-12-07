@@ -136,6 +136,79 @@ void Backend::startAllDue() {
     m_session.startFresh(QString());
 }
 
+void Backend::startTest() {
+    // A Test always covers the Current Deck; it never widens to every Deck.
+    setAllDueSession(false);
+    m_mode = StudyMode::Test;
+    m_session.startTest(m_currentDeck);
+}
+
+void Backend::studyTestMissed() {
+    const QStringList missed = m_session.testMissedIds();
+    if (missed.isEmpty())
+        return;
+    m_mode = StudyMode::Cram;
+    m_session.startCramSubset(missed);
+}
+
+bool Backend::createDeckFromTestMissed(const QString &name) {
+    // Copy the Cards before creating the Deck: creation switches Deck and
+    // clears the live Test state, including the miss list this reads.
+    QVector<CardDraft> drafts;
+    for (const QString &id : m_session.testMissedIds()) {
+        const Card *card = m_deckRepo.cardById(id);
+        if (!card)
+            continue;
+        drafts << CardDraft{card->question, card->answer, Domain::toString(card->type), card->tags};
+    }
+    if (drafts.isEmpty())
+        return false;
+    QString error;
+    if (!createDeck(name, &error)) {
+        m_session.reportError(error);
+        return false;
+    }
+    QStringList createdIds;
+    if (!createCards(name, drafts, nullptr, &createdIds, &error)) {
+        m_session.reportError(error);
+        return false;
+    }
+    m_session.setStatus(tr("Created %1 with %2 missed cards").arg(name).arg(drafts.size()));
+    return true;
+}
+
+QVariantList Backend::testMissed() {
+    QVariantList result;
+    for (const QString &id : m_session.testMissedIds()) {
+        const Card *card = m_deckRepo.cardById(id);
+        if (!card)
+            continue;
+        QVariantMap entry;
+        entry.insert(QStringLiteral("id"), card->id);
+        entry.insert(QStringLiteral("deck"), card->deck);
+        entry.insert(QStringLiteral("question"), DeckIO::displayQuestion(*card));
+        entry.insert(QStringLiteral("answer"), DeckIO::displayAnswer(*card));
+        result << entry;
+    }
+    return result;
+}
+
+void Backend::setLibraryDeck(const QString &name) {
+    // The Current Deck is the default browse target, so it stays empty here.
+    const QString next = name == m_currentDeck ? QString() : name;
+    if (m_libraryDeck == next)
+        return;
+    m_libraryDeck = next;
+    emit libraryDeckChanged();
+    emit cardsChanged();
+}
+
+QVariantList Backend::libraryCardList() const {
+    if (m_libraryDeck.isEmpty() || m_libraryDeck == m_currentDeck)
+        return cardList();
+    return m_planner.cardList(m_libraryDeck, m_cardFilter, tr("new"), tr("due now"));
+}
+
 void Backend::setAllDueSession(bool on) {
     if (m_allDueSession == on)
         return;
@@ -146,6 +219,12 @@ void Backend::setAllDueSession(bool on) {
 void Backend::refresh() {
     invalidateDerivedLists();
     m_deckRepo.load(&m_currentDeck);
+    // A browsed Deck can disappear or be renamed on disk; fall back to the
+    // Current Deck instead of showing a Deck that is no longer there.
+    if (!m_libraryDeck.isEmpty() && !m_deckRepo.deckByName(m_libraryDeck)) {
+        m_libraryDeck.clear();
+        emit libraryDeckChanged();
+    }
     // A stored Deck can vanish between launches. load() picks a usable one;
     // remember that fallback so the selector and the next launch agree.
     if (m_currentDeck != m_persistedDeck)
@@ -278,6 +357,10 @@ void Backend::selectDeck(const QString &name) {
         return;
     setAllDueSession(false);
     m_currentDeck = name;
+    if (!m_libraryDeck.isEmpty()) {
+        m_libraryDeck.clear();
+        emit libraryDeckChanged();
+    }
     invalidateDerivedLists();
     recordDeckSelection(name);
     emit currentDeckChanged();

@@ -19,20 +19,24 @@ void TestDomain::domainParsesSharedValues() {
 }
 
 void TestDomain::domainModeIsTotalAndCaseSensitive() {
-    // Every string other than the exact lowercase "cram" is Review. This is
-    // the boundary rule documented in TYPE_SAFETY.md; callers such as deck
-    // parsing decide separately whether to normalize the text first.
+    // Every string other than an exact lowercase "cram" or "test" is Review.
+    // This is the boundary rule documented in TYPE_SAFETY.md; callers such as
+    // deck parsing decide separately whether to normalize the text first.
     QCOMPARE(Domain::modeFromString("review"), StudyMode::Review);
     QCOMPARE(Domain::modeFromString("CRAM"), StudyMode::Review);
     QCOMPARE(Domain::modeFromString("Cram"), StudyMode::Review);
     QCOMPARE(Domain::modeFromString(" cram"), StudyMode::Review);
     QCOMPARE(Domain::modeFromString("cram "), StudyMode::Review);
+    QCOMPARE(Domain::modeFromString("TEST"), StudyMode::Review);
+    QCOMPARE(Domain::modeFromString("test "), StudyMode::Review);
     QCOMPARE(Domain::modeFromString(""), StudyMode::Review);
 }
 
 void TestDomain::domainModeRoundTrips() {
     QCOMPARE(Domain::toString(StudyMode::Cram), QString("cram"));
-    for (StudyMode mode : {StudyMode::Review, StudyMode::Cram}) {
+    QCOMPARE(Domain::toString(StudyMode::Test), QString("test"));
+    QCOMPARE(Domain::modeFromString("test"), StudyMode::Test);
+    for (StudyMode mode : {StudyMode::Review, StudyMode::Cram, StudyMode::Test}) {
         const QString text = Domain::toString(mode);
         QCOMPARE(Domain::modeFromString(text), mode);
     }

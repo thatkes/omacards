@@ -89,12 +89,15 @@ Add `--json` for `rendered` and `cached` counts. The first render may download T
 | `[` / `]` | Open the Deck selector on Home or in the Study header, move the Candidate deck, commit with Enter or cancel with Escape |
 | `1`, `A`, `←` | Again |
 | `2`, `G`, `→` | Good |
+| `A` | From Home, study every deck's due cards |
+| `T` | Test the Current Deck once; the summary can cram or save what you missed |
 | `N` | New card |
 | `D` | New deck |
 | `B` | Browse and search cards; from Study, open the Current Deck on the current Flashcard and return with B or Escape |
 | `Enter` | Edit the selected card in the library |
 | `Delete` / `Backspace` | Delete the selected card in the library |
-| `/` | Focus library search |
+| `P` | Preview the selected card in the library |
+| `/` | Focus library search; on every other screen open the shortcut overlay |
 | `S` | Stats for this Study day and this Study session |
 | `,` | Settings: New-card allowance, Day-start hour and Desired retention |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo a card or deck edit |
@@ -107,7 +110,7 @@ Add `--json` for `rendered` and `cached` counts. The first render may download T
 
 Closing the window quits the app.
 
-`B` opens the card browser. It searches questions, answers and tags, and each card can be edited or deleted there. The selected row is highlighted; `J`/`K` (or the arrow keys) move it, `Enter` edits it and `Delete` removes it. Clicking a row selects it, and `/` jumps to the search field. Card and deck edits are undoable with `Ctrl+Z`; `Ctrl+Shift+Z` (or `Ctrl+Y`) redoes them. The same history covers GUI edits, GUI imports and deck deletions. CLI writes run in separate processes and are not part of the GUI undo history. Ratings are intentionally not undoable, so a lapse cannot be erased by accident.
+`B` opens the card browser. It searches questions, answers and tags, and each card can be edited or deleted there. The selected row is highlighted; `J`/`K` (or the arrow keys) move it, `Enter` edits it and `Delete` removes it. Clicking a row selects it, and `/` jumps to the search field. Clicking a deck browses it read-only, with the Current Deck marked by a check; `Enter` on the deck list or the Switch button makes it Current. `P` previews the selected card, including a Cloze card's blanks, without starting a session. A Test (`T`) runs through the deck once and writes no scheduling state; its summary lists what you missed and can cram just those cards or copy them into a new deck. Card and deck edits are undoable with `Ctrl+Z`; `Ctrl+Shift+Z` (or `Ctrl+Y`) redoes them. The same history covers GUI edits, GUI imports and deck deletions. CLI writes run in separate processes and are not part of the GUI undo history. Ratings are intentionally not undoable, so a lapse cannot be erased by accident.
 
 ## Settings
 

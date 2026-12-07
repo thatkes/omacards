@@ -2551,8 +2551,8 @@ void TestCli::addCardClozeMarkerContracts() {
     QCOMPARE(hintDeck.cards.size(), 1);
     const Card &stored = hintDeck.cards.first();
     QCOMPARE(stored.question, hintQuestion);
-    QCOMPARE(DeckIO::displayQuestion(stored), QStringLiteral("A [ %1 ] naps.").arg(QString(3, QChar(0x00B7))));
-    QCOMPARE(DeckIO::displayAnswer(stored), QStringLiteral("A cat naps."));
+    QCOMPARE(DeckIO::displayQuestion(stored), QStringLiteral("A [\u2026] naps."));
+    QCOMPARE(DeckIO::displayAnswer(stored), QStringLiteral("cat"));
 
     // JSON keeps the stored text and the existing key sets.
     const QJsonObject listed = runCli({"cards", "--deck", "Hint", "--json"}, decks, database, &code);
@@ -2783,7 +2783,7 @@ void TestCli::editCardClozeMarkerContracts() {
     QCOMPARE(deck.cards.size(), 1);
     QCOMPARE(deck.cards.first().question, QStringLiteral("The {{c2::dog}} barks."));
     QCOMPARE(deck.cards.first().answer, QString());
-    QCOMPARE(DeckIO::displayAnswer(deck.cards.first()), QStringLiteral("The dog barks."));
+    QCOMPARE(DeckIO::displayAnswer(deck.cards.first()), QStringLiteral("dog"));
 }
 
 void TestCli::importJsonAndCsvContracts() {

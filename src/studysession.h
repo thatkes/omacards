@@ -55,6 +55,14 @@ public:
     // Pending repeat or adds up to count Additional New cards.
     bool reviewWhenEmpty(int count);
 
+    // A Test is one pass through every available Card in the Deck. It writes
+    // no Scheduling state; misses are kept for the summary, which can start a
+    // Cram session over them or turn them into a new Deck.
+    void startTest(const QString &deckName);
+    // Cram limited to the given Card ids. Any other session entry point that
+    // changes mode clears the restriction.
+    void startCramSubset(const QStringList &cardIds);
+
     StudyMode mode() const { return m_mode; }
     QString question() const { return m_question; }
     QString answer() const { return m_answer; }
@@ -74,6 +82,11 @@ public:
     }
     QString status() const { return m_status; }
     QString currentCardId() const { return m_currentId; }
+    // True only after a Test ran: a Test with no Cards is not "finished".
+    bool testFinished() const { return m_mode == StudyMode::Test && m_testSize > 0 && !hasCard(); }
+    int testSize() const { return m_testSize; }
+    int testCorrect() const { return m_testCorrect; }
+    QStringList testMissedIds() const { return m_testMissed; }
 
     MathRenderer::Engine mathEngine() const;
     QString statsText() const;
@@ -94,6 +107,8 @@ private:
     void presentCard(bool notifyStats = true);
     void answerCram(Rating rating);
     void answerReview(Rating rating, double desiredRetention);
+    // A Test rating only records the result; the Store is never written.
+    void answerTest(Rating rating);
     bool addAdditionalNew(int count);
     void refreshDueCount();
     void queueMathPrefetch();
@@ -120,5 +135,10 @@ private:
     QString m_deckName;
     QSet<QString> m_sessionRatedIds;
     QStringList m_sessionAddedIds;
+    // Empty means every available Card; set only by startCramSubset().
+    QSet<QString> m_cramRestriction;
+    QStringList m_testMissed;
+    int m_testSize = 0;
+    int m_testCorrect = 0;
     bool m_showingAnswer = false;
 };

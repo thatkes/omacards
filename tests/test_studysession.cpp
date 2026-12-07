@@ -959,6 +959,54 @@ void TestStudySession::themeChangeDuringRenderUsesNewInk() {
     QCOMPARE(toolchainRenders(argsLog), 1);
 }
 
+void TestStudySession::testModeScoresWithoutScheduling() {
+    SessionFixture fixture;
+    QString error;
+    QVERIFY(fixture.prepare("Test", {"Q1", "Q2", "Q3"}, &error));
+    QVERIFY(error.isEmpty());
+
+    fixture.session.startTest("Test");
+    QCOMPARE(fixture.session.mode(), StudyMode::Test);
+    QCOMPARE(fixture.session.testSize(), 3);
+    QVERIFY(fixture.session.hasCard());
+    QVERIFY(!fixture.session.testFinished());
+
+    // Miss the presented Card, then pass the remaining two.
+    const QString missedId = fixture.session.currentCardId();
+    QVERIFY(fixture.session.rate(Rating::Again, Config::kDefaultRetention));
+    QCOMPARE(fixture.session.testMissedIds(), QStringList{missedId});
+    QVERIFY(fixture.session.rate(Rating::Good, Config::kDefaultRetention));
+    QVERIFY(fixture.session.rate(Rating::Good, Config::kDefaultRetention));
+
+    QVERIFY(fixture.session.testFinished());
+    QCOMPARE(fixture.session.testCorrect(), 2);
+    QCOMPARE(fixture.session.reviewed(), 3);
+    // A Test never writes Scheduling state: no review was recorded.
+    QCOMPARE(fixture.store.summary(0).total, 0);
+}
+
+void TestStudySession::cramSubsetPresentsOnlyTheGivenCards() {
+    SessionFixture fixture;
+    QString error;
+    QVERIFY(fixture.prepare("Subset", {"Q1", "Q2", "Q3"}, &error));
+    QVERIFY(error.isEmpty());
+
+    fixture.session.startTest("Subset");
+    const QString missedId = fixture.session.currentCardId();
+    QVERIFY(fixture.session.rate(Rating::Again, Config::kDefaultRetention));
+
+    fixture.session.startCramSubset(fixture.session.testMissedIds());
+    QCOMPARE(fixture.session.mode(), StudyMode::Cram);
+    QVERIFY(fixture.session.hasCard());
+    QCOMPARE(fixture.session.currentCardId(), missedId);
+    // Cram repeats its queue, so the restricted Card keeps coming back and no
+    // other Card joins it.
+    for (int i = 0; i < 4; ++i) {
+        QCOMPARE(fixture.session.currentCardId(), missedId);
+        QVERIFY(fixture.session.rate(Rating::Good, Config::kDefaultRetention));
+    }
+}
+
 void TestStudySession::themeChangeAfterSvgIsCachedUsesNewInk() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());

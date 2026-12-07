@@ -3,11 +3,23 @@
 namespace Domain {
 
 StudyMode modeFromString(const QString &text) {
-    return text == QLatin1String("cram") ? StudyMode::Cram : StudyMode::Review;
+    if (text == QLatin1String("cram"))
+        return StudyMode::Cram;
+    if (text == QLatin1String("test"))
+        return StudyMode::Test;
+    return StudyMode::Review;
 }
 
 QString toString(StudyMode mode) {
-    return mode == StudyMode::Cram ? QStringLiteral("cram") : QStringLiteral("review");
+    switch (mode) {
+    case StudyMode::Cram:
+        return QStringLiteral("cram");
+    case StudyMode::Test:
+        return QStringLiteral("test");
+    case StudyMode::Review:
+        break;
+    }
+    return QStringLiteral("review");
 }
 
 Rating ratingFromInt(int value) {

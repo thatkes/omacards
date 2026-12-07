@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### Study
+
+- Test mode (`T`, and a Test me button on Home) runs through the Current Deck
+  once without scheduling anything. The summary lists what you missed and can
+  cram only those cards or copy them into a new deck.
+- `A` on Home studies every deck's due cards.
+- A Cloze card's answer is now the text the blanks hide, and a hidden blank is
+  `[…]` instead of a dotted run that showed the answer's length.
+
+### Library
+
+- The Current Deck carries the same check as the deck switcher. Clicking a deck
+  browses it read-only; Enter on the deck list or the Switch button makes it
+  Current.
+- `P` previews the selected card.
+
+### Shortcuts and dialogs
+
+- `/` opens the shortcut overlay wherever a screen does not use it, and the
+  overlay closes with `/` too.
+- Dialog fields, the Basic/Cloze and import-target selectors, the import format
+  note and the library search share one styled field look.
+
 ## 1.0.0
 
 First tagged release.

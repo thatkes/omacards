@@ -245,7 +245,7 @@ void TestDeckRepository::createCardsKeepsClozeAnswersDerivedFromQuestion() {
     QVERIFY(deck);
     QCOMPARE(deck->cards.size(), 1);
     QCOMPARE(deck->cards.first().answer, QString());
-    QCOMPARE(DeckIO::displayAnswer(deck->cards.first()), QString("The cat sleeps"));
+    QCOMPARE(DeckIO::displayAnswer(deck->cards.first()), QString("cat"));
 
     // The repository only owns the answer rule: an explicit Cloze with no
     // marker is storable, and the CLI check and Deck lint own that warning.
