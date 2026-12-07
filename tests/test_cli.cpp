@@ -1658,7 +1658,13 @@ void TestCli::readCommandJsonContracts() {
     QCOMPARE(sortedKeys(decksJson), QStringList({"decks", "ok"}));
     const QJsonArray deckArray = decksJson.value(QStringLiteral("decks")).toArray();
     QCOMPARE(deckArray.size(), 2);
-    QCOMPARE(sortedKeys(deckArray.at(0).toObject()), QStringList({"cards", "due", "name", "path"}));
+    QCOMPARE(sortedKeys(deckArray.at(0).toObject()),
+             QStringList({"cards", "due", "name", "path", "scheduledDue", "totalDue"}));
+    // Both Alpha cards are New, so the allowance-aware due and the unclamped
+    // total agree while nothing is scheduled yet.
+    QCOMPARE(deckArray.at(0).toObject().value("due").toInt(), 2);
+    QCOMPARE(deckArray.at(0).toObject().value("scheduledDue").toInt(), 0);
+    QCOMPARE(deckArray.at(0).toObject().value("totalDue").toInt(), 2);
 
     const QJsonObject cardsJson = runCli({"cards", "--deck", "Alpha", "--json"}, decks, database, &code);
     QCOMPARE(code, 0);

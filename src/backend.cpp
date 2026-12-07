@@ -102,8 +102,9 @@ int Backend::newCardsOnStudyDay(const QString &deckName) const {
     return m_store.newCardsOnStudyDay(m_dayStartHour, scope);
 }
 
-int Backend::newRemaining(const QString &deckName) const {
-    return qMax(0, m_newCardAllowance - newCardsOnStudyDay(deckName));
+int Backend::newRemaining(const QString &deckId) const {
+    const QString target = deckId.isEmpty() ? m_currentDeck : deckId;
+    return m_planner.counts(CountScope::deck(target)).newRemaining;
 }
 
 QString Backend::reviewButtonLabel() const {

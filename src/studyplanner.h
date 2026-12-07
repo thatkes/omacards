@@ -6,10 +6,44 @@
 
 #include <QHash>
 #include <QSet>
+#include <QString>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
+
+// The Decks a count covers. The Current Deck is an adapter concept: Backend
+// resolves it before asking, so the planner never has to guess a scope from an
+// empty name.
+class CountScope {
+public:
+    static CountScope deck(const QString &deckId) { return CountScope(deckId); }
+    static CountScope allDecks() { return CountScope(QString()); }
+
+    bool isAllDecks() const { return m_deckId.isEmpty(); }
+    QString deckId() const { return m_deckId; }
+
+private:
+    explicit CountScope(const QString &deckId) : m_deckId(deckId) {}
+
+    QString m_deckId;
+};
+
+// Every count the app shows, derived in one pass per snapshot. dueNow() and
+// totalDue() are computed so a stored copy cannot drift from the two numbers
+// that define them.
+struct DeckCounts {
+    int scheduledDue = 0;   // rated Cards due by Study day
+    int newAvailable = 0;   // New Cards on offer within the allowance
+    int newRemaining = 0;   // allowance left today; a per-Deck sum for allDecks()
+    int newTotal = 0;       // every non-excluded New Card, allowance ignored
+    int scheduledTotal = 0; // rated Cards, ignoring due date and Study day
+    int newUsedToday = 0;   // New Cards started today in scope
+
+    int dueNow() const { return scheduledDue + newAvailable; }
+    // The unclamped count the CLI reports as totalDue.
+    int totalDue() const { return scheduledDue + newTotal; }
+};
 
 // Reads the scheduling sidecar once into a snapshot and answers every
 // availability/count question from it. Backend supplies the decks, limits and
@@ -67,18 +101,25 @@ public:
     // one test so they cannot disagree.
     bool isCardExcluded(const Card &card) const;
     Availability availability(const QString &deckName = {}) const;
-    int countDue(const QString &deckName = {}) const;
-    int availableCount(const QString &deckName = {}) const;
-    int newCount(const QString &deckName = {}) const;
-    int deckDue(int deckIndex) const;
-    int deckNew(int deckIndex) const;
+    // One pass per snapshot backs every count below; a scope only selects which
+    // entries are read. allDecks() sums the per-Deck records.
+    QHash<QString, DeckCounts> countsByDeck() const;
+    DeckCounts counts(const CountScope &scope) const;
+    // Temporary migration shims, removed once every caller names its scope.
+    // They exist for one commit so the old call sites keep building while the
+    // adapters move onto counts().
+    [[deprecated("use counts(CountScope)")]] int countDue(const QString &deckName = {}) const;
+    [[deprecated("use counts(CountScope)")]] int availableCount(const QString &deckName = {}) const;
+    [[deprecated("use counts(CountScope)")]] int newCount(const QString &deckName = {}) const;
+    [[deprecated("use counts(CountScope)")]] int deckDue(int deckIndex) const;
+    [[deprecated("use counts(CountScope)")]] int deckNew(int deckIndex) const;
     // Scheduled Review cards only: the due count without New cards. Home and
     // Study label these separately from New so one card cannot read as both.
-    int scheduledDueCount(const QString &deckName = {}) const;
-    int deckScheduledDue(int deckIndex) const;
+    [[deprecated("use counts(CountScope)")]] int scheduledDueCount(const QString &deckName = {}) const;
+    [[deprecated("use counts(CountScope)")]] int deckScheduledDue(int deckIndex) const;
     // Cards in the Deck whose Scheduling state has reps > 0, whether or not
     // they are due today. Independent of the search-filtered card list.
-    int deckScheduled(int deckIndex) const;
+    [[deprecated("use counts(CountScope)")]] int deckScheduled(int deckIndex) const;
     QVector<Card> dueCards(const QString &deckName = {}) const;
     void reviewIds(const QString &deckName, QStringList *dueIds, QStringList *newIds) const;
     QVariantList deckSummaries(const QString &currentDeck) const;
@@ -112,6 +153,9 @@ private:
         // One allowance per Deck id. A future per-Deck setting only has to
         // replace the value each entry is seeded with.
         QHash<QString, int> newAllowanceByDeck;
+        // New Cards rated today per Deck, so a count can report usage without
+        // another Store read.
+        QHash<QString, int> newUsedByDeck;
         qint64 now = 0;
     };
 
@@ -121,7 +165,14 @@ private:
         QHash<QString, Availability> byDeckName;
     };
 
+    struct CachedCounts {
+        quint64 snapshotGeneration = 0;
+        quint64 decksGeneration = 0;
+        QHash<QString, DeckCounts> byDeck;
+    };
+
     const QVector<Deck> &decks() const;
+    CountScope scopeFor(const QString &deckName) const;
 
     StoreAdapter &m_store;
     const QVector<Deck> *m_decks = nullptr;
@@ -132,6 +183,7 @@ private:
     quint64 m_snapshotGeneration = 0;
     quint64 m_decksGeneration = 0;
     mutable CachedAvailability m_availabilityCache;
+    mutable CachedCounts m_countsCache;
 };
 
 // Binds the planner to the existing Store API without changing that API.

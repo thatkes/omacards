@@ -110,22 +110,22 @@ public:
     bool showingAnswer() const { return m_session.showingAnswer(); }
     bool hasCard() const { return m_session.hasCard(); }
     int dueCount() const { return m_session.dueCount(); }
-    int newCount() const { return m_planner.newCount(m_currentDeck); }
-    // Empty deck names mean the Current Deck, matching the Home and CLI views.
+    int newCount() const { return m_planner.counts(CountScope::deck(m_currentDeck)).newAvailable; }
+    // Empty deck ids mean the Current Deck, matching the Home and CLI views.
     int newCardsOnStudyDay(const QString &deckId = {}) const;
     int newRemaining(const QString &deckId = {}) const;
     bool canAddNew() const {
         return m_mode == StudyMode::Review && !m_session.hasCard() && m_session.canAddAdditionalNew();
     }
     QString reviewButtonLabel() const;
-    int deckDue() const { return m_planner.deckDue(m_deckRepo.deckIndex(m_currentDeck)); }
-    int deckNew() const { return m_planner.deckNew(m_deckRepo.deckIndex(m_currentDeck)); }
-    int deckScheduledDue() const { return m_planner.deckScheduledDue(m_deckRepo.deckIndex(m_currentDeck)); }
+    int deckDue() const { return m_planner.counts(CountScope::deck(m_currentDeck)).dueNow(); }
+    int deckNew() const { return m_planner.counts(CountScope::deck(m_currentDeck)).newAvailable; }
+    int deckScheduledDue() const { return m_planner.counts(CountScope::deck(m_currentDeck)).scheduledDue; }
     int sessionScheduledDue() const { return m_session.scheduledDueCount(); }
-    int allScheduledDue() const { return m_planner.scheduledDueCount(); }
+    int allScheduledDue() const { return m_planner.counts(CountScope::allDecks()).scheduledDue; }
     // Whole-Deck count of cards already in review (reps > 0), not due now and
     // not the search-filtered list.
-    int deckScheduled() const { return m_planner.deckScheduled(m_deckRepo.deckIndex(m_currentDeck)); }
+    int deckScheduled() const { return m_planner.counts(CountScope::deck(m_currentDeck)).scheduledTotal; }
     int deckSuspended() const;
     int streak() const { return m_store.summary(m_dayStartHour).streak; }
     int reviewed() const { return m_session.reviewed(); }
@@ -164,7 +164,12 @@ public:
     static constexpr int maxDayStartHour() { return Config::kMaxDayStartHour; }
     static constexpr double minDesiredRetention() { return Config::kMinRetention; }
     static constexpr double maxDesiredRetention() { return Config::kMaxRetention; }
-    int availableCount(const QString &deckName = {}) const { return m_planner.availableCount(deckName); }
+    // The read surface the adapters share: one record per requested scope.
+    DeckCounts counts(const CountScope &scope) const { return m_planner.counts(scope); }
+    // Temporary migration shims, removed once every caller names its scope.
+    [[deprecated("use counts(CountScope)")]] int availableCount(const QString &deckName = {}) const {
+        return m_planner.counts(deckName.isEmpty() ? CountScope::allDecks() : CountScope::deck(deckName)).dueNow();
+    }
     QVariantList deckSummaries() const;
     // Same summaries as deckSummaries(), ordered for the deck selector:
     // Current deck first, then last-studied order, then file order.
@@ -173,7 +178,9 @@ public:
     ReviewSummary reviewSummary() const { return m_store.summary(m_dayStartHour); }
 
     QVector<Deck> allDecks() const { return m_deckRepo.decks(); }
-    int countDue(const QString &deckName = {}) const { return m_planner.countDue(deckName); }
+    [[deprecated("use counts(CountScope)")]] int countDue(const QString &deckName = {}) const {
+        return m_planner.counts(deckName.isEmpty() ? CountScope::allDecks() : CountScope::deck(deckName)).totalDue();
+    }
     QVector<Card> dueCards(const QString &deckName = {}) const { return m_planner.dueCards(deckName); }
     QVector<Card> searchCards(const QString &text, const QString &deckName = {}) const {
         return m_deckRepo.searchCards(text, deckName);

@@ -276,6 +276,22 @@ _Avoid_: due now, ready card
 A Due card that can be shown right now.
 _Avoid_: due now, ready card
 
+**Count scope**:
+The set of Decks a count covers: one Deck id or every Deck. The Current deck is resolved by the adapter before the count, so it is never part of the scope.
+_Avoid_: count filter, deck filter
+
+**Scheduled due**:
+The count of rated Cards in a Count scope whose scheduled return falls on or before the current Study day. It never includes New cards, so one Card cannot read as both.
+_Avoid_: due reviews, review count
+
+**Due now**:
+Scheduled due plus the New cards within the New-card allowance in a Count scope; the number a learner can study right now.
+_Avoid_: available count, due total
+
+**Total due**:
+Scheduled due plus every New card in a Count scope, with the New-card allowance ignored. Headless command JSON reports it as `totalDue`.
+_Avoid_: unclamped due, all due
+
 **New-card allowance**:
 The number of New cards that may start in Review for a Deck during one Study day.
 _Avoid_: new cards per day, daily cap, new budget

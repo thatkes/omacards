@@ -20,5 +20,7 @@ private slots:
     void deckSummariesReportCounts();
     void statsSummaryNumericContract();
     void availabilityMemoisesPerDeckNameAndGeneration();
+    void countsCoverEveryScopeAndField();
+    void countsAreMemoisedAndSharedAcrossScopes();
     void stateForKeepsStaleHashGuardWithCachedHashes();
 };

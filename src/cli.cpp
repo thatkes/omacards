@@ -1000,6 +1000,11 @@ int run(const QStringList &arguments) {
     // The JSON keys stay frozen; only the values become Deck-scoped. Read them
     // where used: `config` can change the allowance and day-start hour first.
     const auto dailyDeck = [&]() { return options.deck.isEmpty() ? backend.currentDeck() : options.deck; };
+    // Count scopes are named explicitly: an empty Deck id is every Deck, and
+    // the Current Deck is resolved here rather than inside the planner.
+    const auto countScope = [](const QString &deckId) {
+        return deckId.isEmpty() ? CountScope::allDecks() : CountScope::deck(deckId);
+    };
 
     if (options.command == "check") {
         const DeckIdResolver::Outcome resolved = DeckIdResolver::resolve(decks, backend.decksDirectory(), options.deck);
@@ -1029,7 +1034,7 @@ int run(const QStringList &arguments) {
         // Deck exists, so they stay scoped to the Cards just checked.
         const QString countDeck = resolved.resolved() ? resolved.deckId() : options.deck;
         const int total = allCards(checkedDecks, {}).size();
-        const int due = backend.availableCount(countDeck);
+        const int due = backend.counts(countScope(countDeck)).dueNow();
         QJsonArray deckArray;
         for (const Deck &deck : checkedDecks) {
             QJsonObject object;
@@ -1074,7 +1079,7 @@ int run(const QStringList &arguments) {
         object.insert("decks", deckArray);
         object.insert("cards", total);
         object.insert("due", due);
-        object.insert("totalDue", backend.countDue(countDeck));
+        object.insert("totalDue", backend.counts(countScope(countDeck)).totalDue());
         object.insert("newCardsOnStudyDay", backend.newCardsOnStudyDay(dailyDeck()));
         object.insert("newCardAllowance", backend.newCardAllowance());
         object.insert("retention", backend.desiredRetention());
@@ -1163,8 +1168,9 @@ int run(const QStringList &arguments) {
         object.insert("streak", summary.streak);
         object.insert("newCardsOnStudyDay", backend.newCardsOnStudyDay(dailyDeck()));
         object.insert("newCardAllowance", backend.newCardAllowance());
-        object.insert("due", backend.availableCount());
-        object.insert("totalDue", backend.countDue());
+        const DeckCounts allDecks = backend.counts(CountScope::allDecks());
+        object.insert("due", allDecks.dueNow());
+        object.insert("totalDue", allDecks.totalDue());
         object.insert("cards", allCards(decks, {}).size());
         object.insert("decks", decks.size());
         const int accuracy =
@@ -1174,7 +1180,7 @@ int run(const QStringList &arguments) {
                   .arg(summary.studyDayRatings)
                   .arg(accuracy)
                   .arg(summary.streak)
-                  .arg(backend.availableCount()));
+                  .arg(allDecks.dueNow()));
         return 0;
     }
 
@@ -1244,10 +1250,13 @@ int run(const QStringList &arguments) {
         QJsonArray array;
         for (const Deck &deck : decks) {
             QJsonObject object;
+            const DeckCounts counts = backend.counts(CountScope::deck(deck.name));
             object.insert("name", deck.name);
             object.insert("path", deck.path);
             object.insert("cards", deck.cards.size());
-            object.insert("due", backend.countDue(deck.name));
+            object.insert("due", counts.dueNow());
+            object.insert("scheduledDue", counts.scheduledDue);
+            object.insert("totalDue", counts.totalDue());
             array << object;
         }
         QJsonObject object;
@@ -1258,7 +1267,7 @@ int run(const QStringList &arguments) {
             lines << QString("%1 — %2 cards, %3 due")
                          .arg(deck.name)
                          .arg(deck.cards.size())
-                         .arg(backend.countDue(deck.name));
+                         .arg(backend.counts(CountScope::deck(deck.name)).dueNow());
         write(object, json, lines.join('\n'));
         return 0;
     }
@@ -1588,7 +1597,7 @@ int run(const QStringList &arguments) {
         QJsonObject object;
         object.insert("ok", true);
         object.insert("count", cards.size());
-        object.insert("totalDue", backend.countDue(targetDeck));
+        object.insert("totalDue", backend.counts(countScope(targetDeck)).totalDue());
         object.insert("cards", array);
         write(object, json, QString::number(cards.size()));
         return 0;

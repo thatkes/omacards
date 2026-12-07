@@ -876,6 +876,138 @@ void TestStudyPlanner::availabilityMemoisesPerDeckNameAndGeneration() {
     QCOMPARE(planner.newCount(), 3);
 }
 
+void TestStudyPlanner::countsCoverEveryScopeAndField() {
+    QTemporaryDir dir;
+    Store store(dir.filePath("state.db"));
+    QString error;
+    QVERIFY(store.open(&error));
+
+    // Alpha: two rated Cards (one due, one future) and three New Cards with an
+    // allowance of two. Beta: one due rated Card and one New Card.
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const Card alphaDue = makeCard("alpha-due", "Alpha due", "a", "Alpha");
+    const Card alphaFuture = makeCard("alpha-future", "Alpha future", "a", "Alpha");
+    const Card alphaNew1 = makeCard("alpha-new-1", "Alpha new 1", "a", "Alpha");
+    const Card alphaNew2 = makeCard("alpha-new-2", "Alpha new 2", "a", "Alpha");
+    const Card alphaNew3 = makeCard("alpha-new-3", "Alpha new 3", "a", "Alpha");
+    const Card betaDue = makeCard("beta-due", "Beta due", "b", "Beta");
+    const Card betaNew = makeCard("beta-new", "Beta new", "b", "Beta");
+
+    Deck alpha;
+    alpha.name = "Alpha";
+    alpha.cards << alphaDue << alphaFuture << alphaNew1 << alphaNew2 << alphaNew3;
+    Deck beta;
+    beta.name = "Beta";
+    beta.cards << betaDue << betaNew;
+    const QVector<Deck> decks{alpha, beta};
+
+    saveState(store, alphaDue, now - 86400000LL, 2);
+    saveState(store, alphaFuture, now + 3 * 86400000LL, 2);
+    saveState(store, betaDue, now - 86400000LL, 2);
+
+    PlannerWithStore planner(store);
+    planner.setDecks(decks);
+    planner.configure(2, 0);
+    QVERIFY(planner.refresh(&error));
+
+    const DeckCounts alphaCounts = planner.counts(CountScope::deck("Alpha"));
+    QCOMPARE(alphaCounts.scheduledDue, 1);
+    QCOMPARE(alphaCounts.scheduledTotal, 2);
+    QCOMPARE(alphaCounts.newTotal, 3);
+    QCOMPARE(alphaCounts.newAvailable, 2);
+    QCOMPARE(alphaCounts.newRemaining, 2);
+    QCOMPARE(alphaCounts.newUsedToday, 0);
+    QCOMPARE(alphaCounts.dueNow(), 3);
+    QCOMPARE(alphaCounts.totalDue(), 4); // every New Card, allowance ignored
+
+    const DeckCounts betaCounts = planner.counts(CountScope::deck("Beta"));
+    QCOMPARE(betaCounts.scheduledDue, 1);
+    QCOMPARE(betaCounts.newTotal, 1);
+    QCOMPARE(betaCounts.newAvailable, 1);
+    QCOMPARE(betaCounts.dueNow(), 2);
+    QCOMPARE(betaCounts.totalDue(), 2);
+
+    const DeckCounts all = planner.counts(CountScope::allDecks());
+    QCOMPARE(all.scheduledDue, 2);
+    QCOMPARE(all.scheduledTotal, 3);
+    QCOMPARE(all.newTotal, 4);
+    QCOMPARE(all.newAvailable, 3);
+    QCOMPARE(all.newRemaining, 4); // the per-Deck budgets add up
+    QCOMPARE(all.newUsedToday, 0);
+    QCOMPARE(all.dueNow(), 5);
+    QCOMPARE(all.totalDue(), 6);
+
+    // dueNow is the number the session can actually offer.
+    QCOMPARE(all.dueNow(), planner.dueCards().size());
+    QCOMPARE(alphaCounts.dueNow(), planner.dueCards("Alpha").size());
+    QCOMPARE(all.totalDue(), all.scheduledDue + all.newTotal);
+
+    const DeckCounts missing = planner.counts(CountScope::deck("Missing"));
+    QCOMPARE(missing.dueNow(), 0);
+    QCOMPARE(missing.totalDue(), 0);
+
+    // Starting one New Card spends that Deck's allowance without touching
+    // Beta's, and the record reports the spend.
+    const FsrsState rated = Fsrs::review(Fsrs::initial(), 3, now).state;
+    store.save(alphaNew1.id, DeckIO::contentHash(alphaNew1), rated);
+    store.recordRating(alphaNew1.id, 3, now, rated, 1, true, alpha.name);
+    QVERIFY(planner.refresh(&error));
+    const DeckCounts afterRating = planner.counts(CountScope::deck("Alpha"));
+    QCOMPARE(afterRating.newUsedToday, 1);
+    QCOMPARE(afterRating.newRemaining, 1);
+    QCOMPARE(afterRating.newAvailable, 1);
+    QCOMPARE(afterRating.newTotal, 2);
+    QCOMPARE(afterRating.scheduledTotal, 3);
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).newRemaining, 2);
+}
+
+void TestStudyPlanner::countsAreMemoisedAndSharedAcrossScopes() {
+    CountingPlannerStore store;
+    const Card card = makeCard("counted", "Counted?", "Yes", "Counted");
+    FsrsState state;
+    state.reps = 2;
+    state.due = QDateTime::currentMSecsSinceEpoch() - 86400000LL;
+    store.records.insert(card.id, SchedulingRecord{state, DeckIO::contentHash(card)});
+
+    Deck alpha;
+    alpha.name = "Alpha";
+    alpha.cards << card;
+    Deck beta;
+    beta.name = "Beta";
+    beta.cards << makeCard("beta", "Beta?", "No", "Beta");
+    QVector<Deck> decks{alpha, beta};
+
+    StudyPlanner planner(store);
+    planner.setDecks(decks);
+    planner.configure(5, 0);
+    QString error;
+    QVERIFY(planner.refresh(&error));
+    QCOMPARE(store.combinedReads, 1);
+
+    QCOMPARE(planner.counts(CountScope::deck("Alpha")).scheduledDue, 1);
+    QCOMPARE(planner.counts(CountScope::deck("Beta")).newTotal, 1);
+    QCOMPARE(planner.counts(CountScope::allDecks()).dueNow(), 2);
+    QCOMPARE(planner.countsByDeck().size(), 2);
+    planner.deckSummaries("Alpha");
+
+    // Every count above is answered from the snapshot and the memo: no extra
+    // Store read, however many scopes and summaries are asked for.
+    QCOMPARE(store.combinedReads, 1);
+    QCOMPARE(store.stateReads, 0);
+    QCOMPARE(store.hashReads, 0);
+
+    // Mutating the supplied vector is not a setDecks() call; the memo survives
+    // until the Decks generation changes, exactly like availability().
+    decks[0].cards.clear();
+    decks[1].cards.clear();
+    QCOMPARE(planner.counts(CountScope::deck("Alpha")).scheduledDue, 1);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newTotal, 1);
+
+    planner.setDecks(decks);
+    QCOMPARE(planner.counts(CountScope::deck("Alpha")).scheduledDue, 0);
+    QCOMPARE(planner.counts(CountScope::allDecks()).newTotal, 0);
+}
+
 void TestStudyPlanner::stateForKeepsStaleHashGuardWithCachedHashes() {
     QTemporaryDir dir;
     Store store(dir.filePath("state.db"));

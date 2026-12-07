@@ -17,12 +17,19 @@ bool sameContent(const Card &card, const Card &hashed) {
 
 // The configured number is the allowance for each Deck. Keeping the result keyed
 // by name leaves a seam for a future per-Deck value without changing callers.
-QHash<QString, int> newAllowancesFor(StudyPlanner::StoreAdapter &store, int allowance, int dayStartHour,
-                                     const QVector<Deck> &decks) {
-    QHash<QString, int> budgets;
+// The used count rides along so a count can report usage without a second read.
+struct NewAllowance {
+    QHash<QString, int> remainingByDeck;
+    QHash<QString, int> usedByDeck;
+};
+
+NewAllowance newAllowancesFor(StudyPlanner::StoreAdapter &store, int allowance, int dayStartHour,
+                              const QVector<Deck> &decks) {
+    NewAllowance budgets;
     for (const Deck &deck : decks) {
         const int used = store.newCardsOnStudyDay(dayStartHour, deck.name);
-        budgets.insert(deck.name, qMax(0, allowance - used));
+        budgets.remainingByDeck.insert(deck.name, qMax(0, allowance - used));
+        budgets.usedByDeck.insert(deck.name, used);
     }
     return budgets;
 }
@@ -61,7 +68,9 @@ bool StudyPlanner::refresh(QString *storeError) {
                 next.validIds.insert(card.id);
         }
     }
-    next.newAllowanceByDeck = newAllowancesFor(m_store, m_newCardAllowance, m_dayStartHour, decks());
+    const NewAllowance budgets = newAllowancesFor(m_store, m_newCardAllowance, m_dayStartHour, decks());
+    next.newAllowanceByDeck = budgets.remainingByDeck;
+    next.newUsedByDeck = budgets.usedByDeck;
     if (!m_store.lastError().isEmpty()) {
         // Never present a card with scheduling data we could not verify.
         m_snapshot = StudySnapshot{};
@@ -81,7 +90,9 @@ void StudyPlanner::updateNewAllowances(QString *storeError) {
         return;
     ++m_snapshotGeneration; // the New-card allowance is part of the memo key
     m_store.clearError();
-    m_snapshot.newAllowanceByDeck = newAllowancesFor(m_store, m_newCardAllowance, m_dayStartHour, decks());
+    const NewAllowance budgets = newAllowancesFor(m_store, m_newCardAllowance, m_dayStartHour, decks());
+    m_snapshot.newAllowanceByDeck = budgets.remainingByDeck;
+    m_snapshot.newUsedByDeck = budgets.usedByDeck;
     if (!m_store.lastError().isEmpty() && storeError)
         *storeError = m_store.lastError();
 }
@@ -175,56 +186,111 @@ StudyPlanner::Availability StudyPlanner::availability(const QString &deckName) c
     return remember(result);
 }
 
+CountScope StudyPlanner::scopeFor(const QString &deckName) const {
+    return deckName.isEmpty() ? CountScope::allDecks() : CountScope::deck(deckName);
+}
+
+QHash<QString, DeckCounts> StudyPlanner::countsByDeck() const {
+    if (m_countsCache.snapshotGeneration == m_snapshotGeneration && m_countsCache.decksGeneration == m_decksGeneration)
+        return m_countsCache.byDeck;
+
+    QHash<QString, DeckCounts> result;
+    const QVector<Deck> &allDecks = decks();
+    for (const Deck &deck : allDecks)
+        result.insert(deck.name, DeckCounts{});
+    if (m_snapshotValid) {
+        // A single pass over every Card, sharing the exclusions and states with
+        // availability(). The copy is spent as New cards are offered, so each
+        // Deck can only draw on its own allowance.
+        QHash<QString, int> remainingNew = m_snapshot.newAllowanceByDeck;
+        for (const Deck &deck : allDecks) {
+            DeckCounts counts;
+            counts.newRemaining = m_snapshot.newAllowanceByDeck.value(deck.name);
+            counts.newUsedToday = m_snapshot.newUsedByDeck.value(deck.name);
+            for (const Card &card : deck.cards) {
+                if (isCardExcluded(card))
+                    continue;
+                const FsrsState state = stateFor(card);
+                if (state.reps == 0) {
+                    ++counts.newTotal; // New cards are due from the moment they exist
+                    int &deckRemaining = remainingNew[deck.name];
+                    if (deckRemaining > 0) {
+                        ++counts.newAvailable;
+                        --deckRemaining;
+                    }
+                    continue;
+                }
+                ++counts.scheduledTotal;
+                if (Config::isDueByDay(state.due, m_snapshot.now, m_dayStartHour))
+                    ++counts.scheduledDue;
+            }
+            result.insert(deck.name, counts);
+        }
+    }
+    m_countsCache.byDeck = result;
+    m_countsCache.snapshotGeneration = m_snapshotGeneration;
+    m_countsCache.decksGeneration = m_decksGeneration;
+    return result;
+}
+
+DeckCounts StudyPlanner::counts(const CountScope &scope) const {
+    const QHash<QString, DeckCounts> byDeck = countsByDeck();
+    if (!scope.isAllDecks())
+        return byDeck.value(scope.deckId());
+    DeckCounts total;
+    for (auto it = byDeck.cbegin(); it != byDeck.cend(); ++it) {
+        total.scheduledDue += it->scheduledDue;
+        total.newAvailable += it->newAvailable;
+        total.newRemaining += it->newRemaining;
+        total.newTotal += it->newTotal;
+        total.scheduledTotal += it->scheduledTotal;
+        total.newUsedToday += it->newUsedToday;
+    }
+    return total;
+}
+
 int StudyPlanner::countDue(const QString &deckName) const {
-    const Availability available = availability(deckName);
-    int count = 0;
-    for (int due : available.dueIncludingNewPerDeck)
-        count += due;
-    return count;
+    return counts(scopeFor(deckName)).totalDue();
 }
 
 int StudyPlanner::availableCount(const QString &deckName) const {
-    const Availability available = availability(deckName);
-    return available.due.size() + available.newCards.size();
+    return counts(scopeFor(deckName)).dueNow();
 }
 
 int StudyPlanner::newCount(const QString &deckName) const {
-    return availability(deckName).newCards.size();
+    return counts(scopeFor(deckName)).newAvailable;
 }
 
 int StudyPlanner::deckDue(int deckIndex) const {
-    if (deckIndex < 0)
+    const QVector<Deck> &allDecks = decks();
+    if (deckIndex < 0 || deckIndex >= allDecks.size())
         return 0;
-    const Availability available = availability();
-    return available.duePerDeck.value(deckIndex) + available.newPerDeck.value(deckIndex);
+    return counts(CountScope::deck(allDecks.at(deckIndex).name)).dueNow();
 }
 
 int StudyPlanner::deckNew(int deckIndex) const {
-    if (deckIndex < 0)
+    const QVector<Deck> &allDecks = decks();
+    if (deckIndex < 0 || deckIndex >= allDecks.size())
         return 0;
-    return availability().newPerDeck.value(deckIndex);
+    return counts(CountScope::deck(allDecks.at(deckIndex).name)).newAvailable;
 }
 
 int StudyPlanner::scheduledDueCount(const QString &deckName) const {
-    return availability(deckName).due.size();
+    return counts(scopeFor(deckName)).scheduledDue;
 }
 
 int StudyPlanner::deckScheduledDue(int deckIndex) const {
-    if (deckIndex < 0)
+    const QVector<Deck> &allDecks = decks();
+    if (deckIndex < 0 || deckIndex >= allDecks.size())
         return 0;
-    return availability().duePerDeck.value(deckIndex);
+    return counts(CountScope::deck(allDecks.at(deckIndex).name)).scheduledDue;
 }
 
 int StudyPlanner::deckScheduled(int deckIndex) const {
     const QVector<Deck> &allDecks = decks();
     if (deckIndex < 0 || deckIndex >= allDecks.size())
         return 0;
-    int scheduled = 0;
-    for (const Card &card : allDecks.at(deckIndex).cards) {
-        if (!isCardExcluded(card) && stateFor(card).reps > 0)
-            ++scheduled;
-    }
-    return scheduled;
+    return counts(CountScope::deck(allDecks.at(deckIndex).name)).scheduledTotal;
 }
 
 QVector<Card> StudyPlanner::dueCards(const QString &deckName) const {
@@ -245,18 +311,17 @@ void StudyPlanner::reviewIds(const QString &deckName, QStringList *dueIds, QStri
 }
 
 QVariantList StudyPlanner::deckSummaries(const QString &currentDeck) const {
-    const Availability available = availability();
+    const QHash<QString, DeckCounts> byDeck = countsByDeck();
     QVariantList result;
-    const QVector<Deck> &allDecks = decks();
-    for (int i = 0; i < allDecks.size(); ++i) {
-        const Deck &deck = allDecks.at(i);
+    for (const Deck &deck : decks()) {
+        const DeckCounts counts = byDeck.value(deck.name);
         QVariantMap entry;
         entry.insert("name", deck.name);
         entry.insert("description", deck.description);
         entry.insert("cards", deck.cards.size());
-        entry.insert("due", available.duePerDeck.value(i));
-        entry.insert("new", available.newPerDeck.value(i));
-        entry.insert("scheduled", deckScheduled(i));
+        entry.insert("due", counts.scheduledDue);
+        entry.insert("new", counts.newAvailable);
+        entry.insert("scheduled", counts.scheduledTotal);
         entry.insert("isCurrent", deck.name == currentDeck);
         result << entry;
     }
@@ -319,7 +384,7 @@ QVariantMap StudyPlanner::statsSummary(const StatsSummaryInputs &inputs, const Q
     // Daily New numbers follow the Deck, like the Home view and CLI do. The
     // other summary fields keep their whole-collection meaning.
     result.insert("newCardsOnStudyDay", m_store.newCardsOnStudyDay(m_dayStartHour, deckName));
-    result.insert("newAvailable", newCount(deckName));
+    result.insert("newAvailable", counts(scopeFor(deckName)).newAvailable);
     result.insert("newCardAllowance", m_newCardAllowance);
     result.insert("retention", qRound(inputs.desiredRetention * 100));
     result.insert("dayStartHour", m_dayStartHour);

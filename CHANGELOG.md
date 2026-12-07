@@ -31,6 +31,12 @@
 - `omacards validate PATH` checks a deck file without writing it; `--strict`
   also fails on warnings.
 
+### Agent CLI
+
+- `decks` rows report `due` with the New-card allowance applied, matching
+  `due`, `check` and `stats`, and add `scheduledDue` and `totalDue` so the old
+  unclamped number stays available.
+
 ### Shortcuts and dialogs
 
 - `/` opens the shortcut overlay wherever a screen does not use it, and the

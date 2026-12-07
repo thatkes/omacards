@@ -359,8 +359,10 @@ A card is due once the Study day containing its FSRS due time has begun:
 `studyDay(due) <= studyDay(now)`. With `--day-start-hour 3`, a card due at
 22:49 on November 19 is due from 03:00 on November 19, not the next day. The
 same boundary governs Ratings on the Study day, Streaks and the New-card
-allowance. `due`, `check` and `stats` already account for the New-card
-allowance. `totalDue` in their JSON is the unclamped count.
+allowance. `due`, `check` and `stats`, and each `decks` row, already account for
+the New-card allowance. `totalDue` in their JSON is the unclamped count; a
+`decks` row also reports `scheduledDue` and `totalDue`, and its `due` matches
+the other commands instead of counting every New card.
 
 `edit-card` keeps a Card's id and writes an explicit `id:` line when the
 content no longer matches the hash; `rename-deck` pins every id when the Deck
